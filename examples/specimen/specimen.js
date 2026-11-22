@@ -341,192 +341,123 @@
   function syncDom() {
     var corked = isCorked();
     setAttr(uncorkBtn, 'aria-pressed', String(!corked));
+    var corkLabel = corked ? 'Uncork' : 'Cork';
+    if (uncorkBtn.textContent !== corkLabel) uncorkBtn.textContent = corkLabel;
     setAttr(muteBtn, 'aria-pressed', String(sim.muted));
     var label = describe();
-    if (label !== lastLabel) { scene.setAttribute('aria-label', label); lastLabel = label; }
+    if (root.dataset.render !== 'still' && label !== lastLabel) { scene.setAttribute('aria-label', label); lastLabel = label; }
     var st = 'The jar is ' + stageWords() + ' and ' + (corked ? 'corked' : 'uncorked') + '.';
-    if (st !== lastStatus) { statusEl.textContent = st; lastStatus = st; }
+    if (root.dataset.render !== 'still' && st !== lastStatus) { statusEl.textContent = st; lastStatus = st; }
     if (root.dataset.state !== sim.phase) root.dataset.state = sim.phase;
   }
   function setAttr(el, name, value) { if (el.getAttribute(name) !== value) el.setAttribute(name, value); }
 
-  /* ---------- sound (synthesized on demand, never before a gesture) ---------- */
+  /* ---------- sound: render one synthetic clip offline, play only after a gesture ---------- */
 
   var audio = (function () {
-    var ctx = null, master = null, noise = null;
-    var scheduled = [];
-    var costs = {};
-    var noiseData = new Float32Array(8192);
-    for (var ni = 0; ni < noiseData.length; ni++) noiseData[ni] = Math.random() * 2 - 1;
+    var clip = null, player = null, objectUrl = null, preparing = false;
+    var scheduled = [], costs = {};
 
-    function ensure() {
+    function envelope(gain, at, peak, attack, decay) {
+      gain.gain.setValueAtTime(0.0001, at);
+      gain.gain.exponentialRampToValueAtTime(peak, at + attack);
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
+    }
+
+    function wav(buffer) {
+      var samples = buffer.getChannelData(0), bytes = 44 + samples.length * 2;
+      var out = new ArrayBuffer(bytes), view = new DataView(out), at = 0;
+      function u16(v) { view.setUint16(at, v, true); at += 2; }
+      function u32(v) { view.setUint32(at, v, true); at += 4; }
+      function str(s) { for (var i = 0; i < s.length; i++) view.setUint8(at++, s.charCodeAt(i)); }
+      str('RIFF'); u32(bytes - 8); str('WAVE'); str('fmt '); u32(16); u16(1); u16(1);
+      u32(buffer.sampleRate); u32(buffer.sampleRate * 2); u16(2); u16(16); str('data'); u32(samples.length * 2);
+      for (var i = 0; i < samples.length; i++) {
+        var s = clamp(samples[i], -1, 1);
+        view.setInt16(at, s < 0 ? s * 32768 : s * 32767, true); at += 2;
+      }
+      return new Blob([out], { type: 'audio/wav' });
+    }
+
+    function renderClip() {
+      if (preparing || clip) return;
+      preparing = true;
       var started = performance.now();
-      if (sim.muted) return null;
-      var AC = window.AudioContext || window.webkitAudioContext;
-      if (!AC) return null;
-      if (!ctx) {
-        var part = performance.now();
-        try { ctx = new AC(); } catch (e) { return null; }
-        costs.context = performance.now() - part;
-        part = performance.now();
-        master = ctx.createGain();
-        master.gain.value = 0.8;
-        var comp = ctx.createDynamicsCompressor();
-        comp.threshold.value = -14;
-        comp.ratio.value = 4;
-        master.connect(comp);
-        comp.connect(ctx.destination);
-        costs.graph = performance.now() - part;
-        part = performance.now();
-        noise = ctx.createBuffer(1, noiseData.length, ctx.sampleRate);
-        noise.getChannelData(0).set(noiseData);
-        costs.buffer = performance.now() - part;
-      }
-      if (ctx.state === 'suspended') { var resumed = performance.now(); ctx.resume(); costs.resume = performance.now() - resumed; }
-      costs.ensure = performance.now() - started;
-      return ctx;
+      var Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+      if (!Offline) { costs.supported = false; preparing = false; return; }
+      try {
+        var rate = 22050, ctx = new Offline(1, Math.ceil(rate * 3.15), rate);
+        var master = ctx.createGain(), comp = ctx.createDynamicsCompressor();
+        master.gain.value = 0.72; comp.threshold.value = -14; comp.ratio.value = 4;
+        master.connect(comp); comp.connect(ctx.destination);
+        var noise = ctx.createBuffer(1, 8192, rate), data = noise.getChannelData(0), seed = 918273;
+        for (var i = 0; i < data.length; i++) { seed = (seed * 16807) % 2147483647; data[i] = seed / 1073741823.5 - 1; }
+        function noiseSource(at, dur) {
+          var src = ctx.createBufferSource(); src.buffer = noise; src.loop = true; src.start(at, 0, dur); return src;
+        }
+        function pop(at) {
+          var osc = ctx.createOscillator(), gain = ctx.createGain();
+          osc.frequency.setValueAtTime(720, at); osc.frequency.exponentialRampToValueAtTime(210, at + .07);
+          envelope(gain, at, .55, .003, .11); osc.connect(gain); gain.connect(master); osc.start(at); osc.stop(at + .2);
+          var src = noiseSource(at, .12), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
+          bp.type = 'bandpass'; bp.Q.value = 1.4; bp.frequency.setValueAtTime(1800, at);
+          bp.frequency.exponentialRampToValueAtTime(500, at + .06); envelope(ng, at, .7, .002, .06);
+          src.connect(bp); bp.connect(ng); ng.connect(master);
+          var th = ctx.createOscillator(), tg = ctx.createGain();
+          th.frequency.setValueAtTime(140, at); th.frequency.exponentialRampToValueAtTime(55, at + .14);
+          envelope(tg, at, .35, .004, .16); th.connect(tg); tg.connect(master); th.start(at); th.stop(at + .25);
+        }
+        function air(at) {
+          var src = noiseSource(at, 1.3), bp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), gain = ctx.createGain();
+          bp.type = 'bandpass'; bp.Q.value = .8; bp.frequency.setValueAtTime(380, at);
+          bp.frequency.exponentialRampToValueAtTime(2600, at + .22); bp.frequency.exponentialRampToValueAtTime(520, at + 1.2);
+          hp.type = 'highpass'; hp.frequency.value = 160; envelope(gain, at, .32, .12, 1.05);
+          src.connect(bp); bp.connect(hp); hp.connect(gain); gain.connect(master);
+        }
+        function ring(at) {
+          var partials = [[1172, 1, 2.4], [1176, .6, 2.2], [2741, .5, 1.5], [4523, .28, .9], [6310, .14, .55]];
+          for (var i = 0; i < partials.length; i++) {
+            var p = partials[i], osc = ctx.createOscillator(), gain = ctx.createGain();
+            osc.frequency.value = p[0]; envelope(gain, at, .05 * p[1], .004, p[2]);
+            osc.connect(gain); gain.connect(master); osc.start(at); osc.stop(at + p[2] + .1);
+          }
+        }
+        function knock(at, level) {
+          var src = noiseSource(at, .08), lp = ctx.createBiquadFilter(), gain = ctx.createGain();
+          lp.type = 'lowpass'; lp.frequency.value = 900; envelope(gain, at, .4 * level, .002, .07);
+          src.connect(lp); lp.connect(gain); gain.connect(master);
+          var osc = ctx.createOscillator(), og = ctx.createGain();
+          osc.frequency.setValueAtTime(210, at); osc.frequency.exponentialRampToValueAtTime(120, at + .08);
+          envelope(og, at, .25 * level, .003, .09); osc.connect(og); og.connect(master); osc.start(at); osc.stop(at + .15);
+        }
+        pop(.035); air(.075); ring(.055); knock(1.36, .8); knock(1.58, .35);
+        ctx.startRendering().then(function (rendered) {
+          clip = wav(rendered); objectUrl = URL.createObjectURL(clip); player = new Audio(objectUrl); player.preload = 'auto';
+          player.volume = sim.muted ? 0 : 1; costs.renderMs = performance.now() - started; costs.bytes = clip.size;
+          preparing = false;
+        }).catch(function () { costs.renderFailed = true; preparing = false; });
+      } catch (e) { costs.renderFailed = String(e); preparing = false; }
     }
 
-    function env(g, t0, peak, attack, decay) {
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + attack + decay);
-    }
-
-    function noiseSrc(t0, dur) {
-      var s = ctx.createBufferSource();
-      s.buffer = noise;
-      s.loop = true;
-      s.start(t0, Math.random() * 0.1, dur);
-      return s;
-    }
-
-    function pop(t0) {
-      var started = performance.now();
-      // Cavity resonance: a sine that drops fast, a puff of band-passed noise, a low thump.
-      var o = ctx.createOscillator(), g = ctx.createGain();
-      o.type = 'sine';
-      o.frequency.setValueAtTime(720, t0);
-      o.frequency.exponentialRampToValueAtTime(210, t0 + 0.07);
-      env(g, t0, 0.55, 0.003, 0.11);
-      o.connect(g); g.connect(master);
-      o.start(t0); o.stop(t0 + 0.2);
-
-      var n = noiseSrc(t0, 0.12), bp = ctx.createBiquadFilter(), ng = ctx.createGain();
-      bp.type = 'bandpass'; bp.Q.value = 1.4;
-      bp.frequency.setValueAtTime(1800, t0);
-      bp.frequency.exponentialRampToValueAtTime(500, t0 + 0.06);
-      env(ng, t0, 0.7, 0.002, 0.06);
-      n.connect(bp); bp.connect(ng); ng.connect(master);
-
-      var th = ctx.createOscillator(), tg = ctx.createGain();
-      th.frequency.setValueAtTime(140, t0);
-      th.frequency.exponentialRampToValueAtTime(55, t0 + 0.14);
-      env(tg, t0, 0.35, 0.004, 0.16);
-      th.connect(tg); tg.connect(master);
-      th.start(t0); th.stop(t0 + 0.25);
-      costs.pop = performance.now() - started;
-      scheduled.push('pop');
-    }
-
-    function air(t0) {
-      var n = noiseSrc(t0, 1.3), bp = ctx.createBiquadFilter(), hp = ctx.createBiquadFilter(), g = ctx.createGain();
-      bp.type = 'bandpass'; bp.Q.value = 0.8;
-      bp.frequency.setValueAtTime(380, t0);
-      bp.frequency.exponentialRampToValueAtTime(2600, t0 + 0.22);
-      bp.frequency.exponentialRampToValueAtTime(520, t0 + 1.2);
-      hp.type = 'highpass'; hp.frequency.value = 160;
-      env(g, t0, 0.32, 0.12, 1.05);
-      n.connect(bp); bp.connect(hp); hp.connect(g); g.connect(master);
-      scheduled.push('air');
-    }
-
-    function ring(t0, level) {
-      // Inharmonic partials of a thick glass wall, slightly detuned into beats.
-      var partials = [[1172, 1, 2.4], [1176, 0.6, 2.2], [2741, 0.5, 1.5], [4523, 0.28, 0.9], [6310, 0.14, 0.55]];
-      for (var i = 0; i < partials.length; i++) {
-        var p = partials[i], o = ctx.createOscillator(), g = ctx.createGain();
-        o.frequency.value = p[0];
-        env(g, t0, 0.05 * p[1] * level, 0.004, p[2]);
-        o.connect(g); g.connect(master);
-        o.start(t0); o.stop(t0 + p[2] + 0.1);
-      }
-      scheduled.push('ring');
-    }
-
-    function knock(t0, level) {
-      var n = noiseSrc(t0, 0.08), lp = ctx.createBiquadFilter(), g = ctx.createGain();
-      lp.type = 'lowpass'; lp.frequency.value = 900;
-      env(g, t0, 0.4 * level, 0.002, 0.07);
-      n.connect(lp); lp.connect(g); g.connect(master);
-      var o = ctx.createOscillator(), og = ctx.createGain();
-      o.frequency.setValueAtTime(210, t0);
-      o.frequency.exponentialRampToValueAtTime(120, t0 + 0.08);
-      env(og, t0, 0.25 * level, 0.003, 0.09);
-      o.connect(og); og.connect(master);
-      o.start(t0); o.stop(t0 + 0.15);
-      scheduled.push('knock');
-    }
-
-    // A bakelite pull switch: a sharp tick, a body knock, and for "on" a faint filament hum.
-    function click(t0, on) {
-      var n = noiseSrc(t0, 0.03), hp = ctx.createBiquadFilter(), g = ctx.createGain();
-      hp.type = 'highpass'; hp.frequency.value = 2400;
-      env(g, t0, 0.5, 0.001, 0.025);
-      n.connect(hp); hp.connect(g); g.connect(master);
-      var o = ctx.createOscillator(), og = ctx.createGain();
-      o.frequency.setValueAtTime(on ? 1900 : 1500, t0);
-      o.frequency.exponentialRampToValueAtTime(600, t0 + 0.03);
-      env(og, t0, 0.18, 0.001, 0.04);
-      o.connect(og); og.connect(master);
-      o.start(t0); o.stop(t0 + 0.08);
-      if (on) {
-        var h = ctx.createOscillator(), hg = ctx.createGain();
-        h.type = 'sawtooth'; h.frequency.value = 100;
-        var lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 320;
-        env(hg, t0 + 0.05, 0.012, 0.2, 1.4);
-        h.connect(lp); lp.connect(hg); hg.connect(master);
-        h.start(t0 + 0.05); h.stop(t0 + 1.8);
-      }
-      scheduled.push('click');
+    function idlePrepare() {
+      if ('requestIdleCallback' in window) requestIdleCallback(renderClip, { timeout: 1800 });
+      else setTimeout(renderClip, 0);
     }
 
     return {
+      prepare: idlePrepare,
       uncork: function () {
-        if (!ensure()) return;
-        var t = ctx.currentTime + 0.06;
-        pop(t);
-        requestAnimationFrame(function () {
-          if (!ctx || ctx.state === 'closed') return;
-          var started = performance.now();
-          air(t + 0.04);
-          ring(t + 0.02, 1);
-          costs.airRing = performance.now() - started;
-          requestAnimationFrame(function () {
-            if (!ctx || ctx.state === 'closed') return;
-            started = performance.now();
-            knock(t + 1.3, 0.8);
-            knock(t + 1.52, 0.35);
-            costs.knocks = performance.now() - started;
-          });
-        });
+        if (sim.muted || !player) return;
+        try { player.pause(); player.currentTime = 0; player.volume = 1; player.play(); scheduled.push('offline pop + air + glass ring + cork knocks'); }
+        catch (e) { costs.playFailed = String(e); }
       },
-      recork: function () {
-        if (!ensure()) return;
-        var t = ctx.currentTime + 0.02;
-        knock(t + SIM.SEAL_S * 0.92, 1);
-        ring(t + SIM.SEAL_S * 0.93, 0.45);
-      },
-      // Only ever on a context a gesture already unlocked: the opening never creates one.
-      click: function (on) {
-        if (!ctx || ctx.state !== 'running' || sim.muted) return;
-        click(ctx.currentTime + 0.01, on);
-      },
-      setMuted: function (m) {
-        if (!ctx) return;
-        master.gain.setTargetAtTime(m ? 0 : 0.8, ctx.currentTime, 0.02);
-      },
-      info: function () { return { state: ctx ? ctx.state : 'none', scheduled: scheduled.slice(), costs: Object.assign({}, costs) }; }
+      recork: function () {},
+      click: function () {},
+      setMuted: function (m) { if (player) player.volume = m ? 0 : 1; },
+      info: function () {
+        return { state: !player ? (preparing ? 'preparing' : 'none') : player.paused ? 'ready' : 'playing',
+          prepared: !!clip, scheduled: scheduled.slice(), costs: Object.assign({}, costs) };
+      }
     };
   })();
 
@@ -566,7 +497,8 @@
     var offY = tall ? 0.14 : 0.13;
     var target = [-offX * 2 * dist * tv * aspect * 0.5, 1.42 + offY * 2 * dist * tv * 0.5, 0];
     var cp = Math.cos(sim.pitch);
-    var cam = [target[0], target[1] + dist * Math.sin(sim.pitch), target[2] + dist * cp];
+    var az = tall ? -0.34 : -0.4;
+    var cam = [target[0] + dist * Math.sin(az) * cp, target[1] + dist * Math.sin(sim.pitch), target[2] + dist * Math.cos(az) * cp];
     var fwd = norm(sub(target, cam));
     var right = norm(cross(fwd, [0, 1, 0]));
     var up = cross(right, fwd);
@@ -832,7 +764,7 @@ const float WALLZ=${f(ROOM.WALLZ)}, FRONT=${f(ROOM.FRONT)}, RIDGE=${f(ROOM.RIDGE
 const vec3 SKYD=${v3(ROOM.SKY)}, WC=${v3(ROOM.WIN)};
 const vec2 WH=vec2(.58,.44);
 const vec3 FDIR=vec3(.7682,.3585,.5302);
-const vec3 FILLC=vec3(.30,.40,.58)*.32;
+const vec3 FILLC=vec3(.30,.40,.58)*.48;
 const vec3 SKYC=vec3(.62,.76,1.)*3.1;
 const vec3 AMB=vec3(.010,.009,.009);
 const vec3 SIGG=vec3(.24,.48,.82);
@@ -844,7 +776,9 @@ vec3 desat(vec3 c,float k){return mix(c,vec3(dot(c,vec3(.3,.59,.11))),k);}
 #if HDR
 vec3 enc(vec3 c){return c;} vec3 dec(vec3 c){return c;} float encD(float d){return d;} float decD(float d){return d;}
 #else
-vec3 enc(vec3 c){return c/(1.+c);} vec3 dec(vec3 c){return c/max(1.-c,1e-3);} float encD(float d){return d/40.;} float decD(float d){return d*40.;}
+vec3 enc(vec3 c){return c/(1.+c);} vec3 dec(vec3 c){return c/max(1.-c,1e-3);}
+float encD(float d){return log2(1.+clamp(d,0.,64.))/log2(65.);}
+float decD(float d){return exp2(clamp(d,0.,1.)*log2(65.))-1.;}
 #endif
 
 // The pendant: light leaves through the shade's mouth; a little spills past its lip.
@@ -876,11 +810,11 @@ vec3 env(vec3 d){
   c+=uBulbC*(smoothstep(.9975,.9992,b)*1.4+pow(b,90.)*.08);
   vec3 sd=normalize(WC-vec3(0,1.2,0)); float s=max(dot(d,sd),0.);
   c+=SKYC*uSky*(smoothstep(.975,.988,s)*1.6+pow(s,24.)*.05);
-  // Two studio cards out of frame: a tall cool one front-left, a thin warm one back-right.
+  // Two studio cards out of frame: cool fill from front-right, warm rim from back-left.
   float az=atan(d.x,d.z);
   float lit=.04+.96*uPow;
-  c+=vec3(.82,.9,1.)*3.6*lit*smoothstep(.17,.09,abs(wrapA(az+.95)))*smoothstep(-.3,-.05,d.y)*smoothstep(.8,.5,d.y);
-  c+=vec3(1.,.74,.45)*2.*lit*smoothstep(.06,.025,abs(wrapA(az-2.25)))*smoothstep(-.25,0.,d.y)*smoothstep(.7,.4,d.y);
+  c+=vec3(.82,.9,1.)*4.2*lit*smoothstep(.17,.09,abs(wrapA(az-.48)))*smoothstep(-.3,-.05,d.y)*smoothstep(.8,.5,d.y);
+  c+=vec3(1.,.68,.38)*3.1*lit*smoothstep(.06,.025,abs(wrapA(az+2.3)))*smoothstep(-.25,0.,d.y)*smoothstep(.7,.4,d.y);
   return c;
 }
 
@@ -992,6 +926,11 @@ vec3 bench(vec3 p,vec3 rd,float dist){
   vec3 ll; vec3 Ll=lanternAt(p,ll)*max(ll.y,0.)*(dj>0.?1.:.3);
   float sh=shaftAt(p);
   vec3 col=alb*(Lb*T+Ll+SKYC*uSky*sh*SKYD.y+(FILLC*FDIR.y+AMB)*ao)*ao;
+  float rr=length(p.xz-uJP.xz);
+  float pool=smoothstep(.9,1.08,rr)*(1.-smoothstep(1.45,1.75,rr));
+  float web=sin((p.x+p.z)*7.+uTime*.7)*sin((p.x-p.z)*9.-uTime*.48);
+  float caustic=pow(clamp(.5+.5*web,0.,1.),5.);
+  col+=vec3(1.,.47,.18)*pool*caustic*(.02+.1*uPow)*uCaus;
   vec3 r=reflect(rd,vec3(0,1,0));
   float fr=.025+.5*pow(1.-max(-rd.y,0.),5.);
   vec3 sheen=env(r)*fr*.5+uBulbC*T*pow(max(dot(r,l),0.),40.)*.06/(dot(uBulb-p,uBulb-p)*.1+1.);
@@ -1139,13 +1078,18 @@ vec3 behind(vec3 pw,vec3 dw,vec3 wallN,float thickness){
   vec2 uv=.5+.5*vec2(cv.x/(cv.z*uTv*uRes.x/uRes.y),cv.y/(cv.z*uTv));
   vec2 uv0=gl_FragCoord.xy/uRes, off=uv-uv0;
   vec2 ncam=vec2(dot(wallN,uCamM[0]),dot(wallN,uCamM[1]));
-  vec2 normalBend=ncam*vec2(1./(cv.z*uTv*uRes.x/uRes.y),1./(cv.z*uTv))*(.34+1.0*thickness);
-  vec2 refracted=clamp(uv0+off*2.25+normalBend,vec2(.001),vec2(.999));
+  float silhouette=1.-abs(dot(normalize(dw),normalize(wallN)));
+  float bendStrength=.42+1.65*thickness+.7*silhouette;
+  vec2 normalBend=ncam*vec2(1./(cv.z*uTv*uRes.x/uRes.y),1./(cv.z*uTv))*bendStrength;
+  vec2 raw=uv0+off*2.25+normalBend;
+  vec2 refracted=clamp(raw,vec2(.001),vec2(.999));
+  float edgeRoom=min(min(raw.x,1.-raw.x),min(raw.y,1.-raw.y));
+  float validSample=smoothstep(-.018,.035,edgeRoom);
   vec3 c=vec3(dec(texture(uRoom,clamp(uv0+off*2.25+normalBend*1.12,vec2(.001),vec2(.999))).rgb).r,
               dec(texture(uRoom,refracted).rgb).g,
               dec(texture(uRoom,clamp(uv0+off*2.25+normalBend*.88,vec2(.001),vec2(.999))).rgb).b);
   vec2 e=min(uv,1.-uv); float inside=smoothstep(0.,.02,min(e.x,e.y));
-  return mix(env(dw),c,inside);
+  return mix(env(dw),c,inside*validSample);
 }
 
 float prints(float th,float y,out float area){
@@ -1169,24 +1113,29 @@ float residue(float y,float th){
 
 float vedge(vec2 p){vec2 i=floor(p),u=fract(p);float d1=8.,d2=8.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y);vec2 o=vec2(h12(i+g),h12(i+g+7.3));float d=length(g+o-u);if(d<d1){d2=d1;d1=d;}else if(d<d2)d2=d;}return d2-d1;}
 
-// The page: a sheet bent round a vertical cylinder. Drying curls it; reviving lays it open.
+// The page wraps around a cylinder tilted 28 degrees, making the paper's curl read in projection.
+vec3 sheetTilt(vec3 p,float a){float c=cos(a),s=sin(a);return vec3(c*p.x-s*p.y,s*p.x+c*p.y,p.z);}
 vec4 sheet(vec3 o,vec3 d,mat3 L2W,out float t){
+  const float tilt=.49;
+  vec3 center=vec3(SC.x,0.,SC.y);
+  vec3 so=center+sheetTilt(o-center,-tilt), sd=sheetTilt(d,-tilt);
   float r=1./uCurl;
   vec2 cc=SC+vec2(0.,r);
-  vec2 oc=o.xz-cc; float a=dot(d.xz,d.xz), b=dot(oc,d.xz), c=dot(oc,oc)-r*r, h=b*b-a*c;
+  vec2 oc=so.xz-cc; float a=dot(sd.xz,sd.xz), b=dot(oc,sd.xz), c=dot(oc,oc)-r*r, h=b*b-a*c;
   t=-1.; if(h<0.) return vec4(0);
   h=sqrt(h);
   for(int i=0;i<2;i++){
     float tt=(-b+(i==0?-h:h))/a; if(tt<1e-4) continue;
-    vec3 p=o+d*tt; vec2 rel=p.xz-cc;
+    vec3 ps=so+sd*tt; vec2 rel=ps.xz-cc;
     float s=atan(rel.x,-rel.y)*r;
     float sag=.03*sin(s*2.6+1.)*(1.-uLantern*.6);
-    vec2 uv=vec2(s/SW+.5,(SY1-p.y+sag)/(SY1-SY0));
+    vec2 uv=vec2(s/SW+.5,(SY1-ps.y+sag)/(SY1-SY0));
     if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.) continue;
     vec2 e=min(uv,1.-uv); float deckle=vn(uv*vec2(60.,70.))*.008+.002;
     float alpha=smoothstep(deckle,deckle+.006,min(e.x,e.y)); if(alpha<=0.) continue;
     t=tt;
-    vec3 nrm=normalize(vec3(-rel.x,0.,-rel.y));
+    vec3 p=center+sheetTilt(ps-center,tilt);
+    vec3 nrm=sheetTilt(normalize(vec3(-rel.x,0.,-rel.y)),tilt);
     bool back=dot(d,nrm)>0.;
     vec3 tex=texture(uCard,vec2(back?1.-uv.x:uv.x,uv.y)).rgb;
     vec3 paper=vec3(.94,.9,.82);
@@ -1300,7 +1249,7 @@ vec3 jar(vec3 ro,vec3 rd,inout float depth,out bool hit){
     col+=thr*(F*refl+Lb*spec*(.04+F)*(1.-pm*.7))*(1.-dust*.5);
     // Edge light: the wall seen edge-on carries the lamp round the silhouette.
     float rim=pow(1.-cosi,3.)*smoothstep(-.4,.5,dot(nw,lb));
-    col+=thr*Lb*rim*.22*vec3(.85,1.,.92);
+    col+=thr*Lb*rim*.48*vec3(1.,.64,.34);
     thr*=1.-F;
     vec3 dl=Lb*max(dot(nw,lb),0.)*.06+FILLC*.3+AMB;
     col+=thr*(dust*dust*.9+dust*.25+spk*.8)*(dl+vec3(.02,.018,.015));
@@ -1441,11 +1390,16 @@ void main(){
     vec3 lo=vec3(-4.2,.12,-3.),span=vec3(8.4,5.,4.6);
     vec3 drift=vec3(sin(uTime*.11+f)*.35+uTime*.02,uTime*(.025+.03*h.x)+sin(uTime*.2+f*1.3)*.12,cos(uTime*.09+f*1.7)*.3);
     pw=lo+mod(h*span+drift,span);
+    float beamParticle=step(.8,h4);
+    float along=.35+h.x*4.9, spread=.12+along*.055;
+    vec3 shaftPoint=WC-SKYD*along+vec3(h.y-.5,h.z-.5,h.x-.5)*spread;
+    pw=mix(pw,shaftPoint,beamParticle);
     vec3 l; vec3 Lb=bulbAt(pw,l);
     float g=dot(-l,normalize(pw-uCam));
     float tw=.55+.45*sin(uTime*(1.2+h4*2.)+f);
-    col=(Lb*(.4+1.4*pow(max(-g,0.),4.))+SKYC*uSky*shaftAt(pw)*.5)*tw*(.25+.75*h.y*h.y)*.3;
-    size=.007+.008*h4;
+    float beam=shaftAt(pw);
+    col=(Lb*(.4+1.4*pow(max(-g,0.),4.))+SKYC*uSky*beam*.35)*tw*(.25+.75*h.y*h.y)*(.3+.6*beam);
+    size=.004+.005*h4+beam*.0015;
     vec3 o=uJW2L*(uCam-uJP), d=normalize(uJW2L*(pw-uCam));
     float a=dot(d.xz,d.xz), b=dot(o.xz,d.xz), c=dot(o.xz,o.xz)-RO*RO, hh=b*b-a*c;
     if(hh>0.){ float t=(-b-sqrt(hh))/a; float y=o.y+t*d.y; float tp=length(pw-uCam);
@@ -1507,6 +1461,7 @@ vec3 s(vec2 uv){ vec3 c=dec(texture(uSrc,uv).rgb); if(uFirst>.5){ float l=max(ma
 void main(){
   vec2 uv=gl_FragCoord.xy/uOut;
   vec3 c=s(uv)*4.+s(uv-uTx)+s(uv+uTx)+s(uv+vec2(uTx.x,-uTx.y))+s(uv+vec2(-uTx.x,uTx.y));
+  if(uFirst>.5&&any(isnan(c))) c=vec3(0.);
   o=vec4(enc(c/8.),1.);
 }
 `;
@@ -1557,7 +1512,7 @@ void main(){
   function codec(src, hdr) {
     var cd = hdr
       ? 'vec3 enc(vec3 c){return c;} vec3 dec(vec3 c){return c;} float decD(float d){return d;}'
-      : 'vec3 enc(vec3 c){return c/(1.+c);} vec3 dec(vec3 c){return c/max(1.-c,1e-3);} float decD(float d){return d*40.;}';
+      : 'vec3 enc(vec3 c){return c/(1.+c);} vec3 dec(vec3 c){return c/max(1.-c,1e-3);} float decD(float d){return exp2(clamp(d,0.,1.)*log2(65.))-1.;}';
     return src.replace('%HDR%', hdr ? '1' : '0').replace('%CODEC%', cd);
   }
 
@@ -1684,6 +1639,12 @@ void main(){
       }
       ready = true;
       root.dataset.render = 'webgl';
+      canvas.hidden = false;
+      doc.getElementById('still').hidden = true;
+      doc.getElementById('still-note').hidden = true;
+      uncorkBtn.disabled = false;
+      syncDom();
+      resize();
       wake();
       scheduleClock();
       if (!reduced) heroTimer = setTimeout(function () {
@@ -1921,6 +1882,8 @@ void main(){
     var sorted = intervals.slice().sort(function (a, b) { return a - b; });
     var med = sorted[15];
     intervals.length = 0;
+    // A steady 30 Hz browser cadence is usually a display cap, not a GPU stall.
+    if (med > 0.028 && med < 0.038 && sorted[26] - sorted[3] < 0.0045) { goodRuns = 0; return; }
     if (med > 0.0185) {
       goodRuns = 0;
       if (level < LEVELS.length - 1) level++;
@@ -2032,6 +1995,7 @@ void main(){
   scene.addEventListener('keydown', function (e) {
     if (e.metaKey || e.ctrlKey || e.altKey) return;
     var k = e.key, used = true, stepA = Math.PI / 12;
+    if (!ready && k !== 'm' && k !== 'M') return;
     if (k === 'ArrowLeft') sim.yawTo += stepA;
     else if (k === 'ArrowRight') sim.yawTo -= stepA;
     else if (k === 'ArrowUp') sim.pitchTo = clamp(sim.pitchTo + 0.05, 0.04, 0.36);
@@ -2093,7 +2057,15 @@ void main(){
     if (rafId) cancelAnimationFrame(rafId);
     if (heroTimer) clearTimeout(heroTimer);
     if (clockTimer) clearTimeout(clockTimer);
+    P = {}; T.room = T.scene = null; T.down = []; T.up = [];
+    labTex = reviveTex = cardTex = labCanvas = null;
     showStill();
+  });
+  canvas.addEventListener('webglcontextrestored', function () {
+    ready = false;
+    canvas.hidden = false;
+    if (initGL()) resize();
+    else showStill();
   });
 
   window.specimen = {
@@ -2124,6 +2096,7 @@ void main(){
 
   syncDom();
   if (!initGL()) { showStill(); return; }
+  audio.prepare();
   resize();
   if ('ResizeObserver' in window) new ResizeObserver(resize).observe(canvas);
   else window.addEventListener('resize', resize);
