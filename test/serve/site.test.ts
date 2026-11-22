@@ -14,7 +14,7 @@ const DIR_INDEX = '<!doctype html><title>s/dir</title>\n';
 const CSS = 'body { color: rebeccapurple }\n';
 const OTHER_SITE = '<!doctype html><title>not part of s</title>\n';
 const DECOY = '<!doctype html><title>decoy</title>\n';
-const DECOY_PATHS = ['../x', '..\\x', '\u0000', '/x'];
+const DECOY_PATHS = ['../x', '..\\x', '\u0000', '/x', '%2e%2e/x'];
 const LONGEST_SLUG = 'a'.repeat(63);
 const ERROR_SECRET = 'r2-secret-token-0xDEADBEEF';
 
@@ -202,8 +202,15 @@ describe('parseSitePath on raw input', () => {
   );
 
   it('decodes each segment once', () => {
-    expect(parseSitePath('/s/a%20b/%252e.txt')).toStrictEqual({ kind: 'lookup', slug: 's', path: 'a b/%2e.txt' });
+    expect(parseSitePath('/s/a%20b/%2541.txt')).toStrictEqual({ kind: 'lookup', slug: 's', path: 'a b/%41.txt' });
   });
+
+  it.each(['/s/%252e.txt', '/s/a%252Fb', '/s/a%255cb', '/s/a%2500b'])(
+    '%j double-encodes a dot, slash, backslash, or NUL and is not found',
+    (raw) => {
+      expect(parseSitePath(raw)).toStrictEqual({ kind: 'not-found' });
+    },
+  );
 });
 
 describe('slugs', () => {

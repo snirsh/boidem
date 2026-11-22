@@ -7,7 +7,10 @@ const CSS = 'body { color: rebeccapurple }\n';
 const CSS_TYPE = 'text/css; charset=utf-8';
 const HTML = 'text/html; charset=utf-8';
 const objects = {
-  ...site('s', { 'style.css': { body: CSS, contentType: CSS_TYPE } }),
+  ...site('s', {
+    'style.css': { body: CSS, contentType: CSS_TYPE },
+    '%2e%2e/x': { body: '<!doctype html><title>decoy</title>\n', contentType: HTML },
+  }),
   ...site('x', { 'index.html': { body: '<!doctype html><title>x</title>\n', contentType: HTML } }),
 };
 const BUCKET_PREFIX = '/boidem/';
