@@ -35,3 +35,6 @@ export const siteResponse = responder(SITE_SECURITY);
 const appPage = responder(APP_PAGE_SECURITY);
 export const appNotFound = (request: Request): Response =>
   appPage(404, 'none', TEXT_HTML, request.method === 'HEAD' ? null : OWN_PAGES[404]);
+const appResponse = responder(APP_SECURITY);
+export const appJson = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  appResponse(status, 'none', { 'content-type': 'application/json; charset=utf-8', ...headers }, JSON.stringify(body));

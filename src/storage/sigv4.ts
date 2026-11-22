@@ -1,15 +1,23 @@
 import { createHash, createHmac } from 'node:crypto';
 
-export type SignInput = {
-  method: string;
-  url: string;
-  headers: Record<string, string>;
-  payloadHash: string;
+type Credentials = {
   region: string;
   service: string;
   date: Date;
   accessKeyId: string;
   secretAccessKey: string;
+};
+export type SignInput = Credentials & {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  payloadHash: string;
+};
+export type PresignInput = Credentials & {
+  method: string;
+  url: string;
+  headers: Record<string, string>;
+  expiresSeconds: number;
 };
 
 const ALGORITHM = 'AWS4-HMAC-SHA256';
@@ -26,16 +34,20 @@ export function signingKey(secretAccessKey: string, day: string, region: string,
   return parts.reduce<Buffer>((key, part) => hmac(key, part), Buffer.from(`AWS4${secretAccessKey}`));
 }
 
-export function sign(input: SignInput): Record<string, string> {
-  const url = new URL(input.url);
-  const amzDate = input.date.toISOString().replace(/[-:]|\.\d{3}/g, '');
-  const day = amzDate.slice(0, 8);
-  const sent = new Map<string, string>();
-  for (const [name, value] of Object.entries(input.headers)) sent.set(name.toLowerCase(), value.trim().replace(/\s+/g, ' '));
-  sent.set('x-amz-content-sha256', input.payloadHash);
-  sent.set('x-amz-date', amzDate);
-  const signed = new Map([...sent, ['host', url.host]]);
-  const names = [...signed.keys()].sort(byCodeUnit);
+const amzDateOf = (date: Date): string => date.toISOString().replace(/[-:]|\.\d{3}/g, '');
+const scopeOf = (input: Credentials): string =>
+  `${amzDateOf(input.date).slice(0, 8)}/${input.region}/${input.service}/aws4_request`;
+
+function canonicalHeaders(url: URL, headers: Record<string, string>): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const [name, value] of Object.entries(headers)) out.set(name.toLowerCase(), value.trim().replace(/\s+/g, ' '));
+  out.set('host', url.host);
+  return out;
+}
+
+// Returns the hex signature and the SignedHeaders list for a request whose query already holds every signed param.
+function signature(input: Credentials & { method: string; payloadHash: string }, url: URL, headers: Map<string, string>) {
+  const names = [...headers.keys()].sort(byCodeUnit);
   const signedHeaders = names.join(';');
   const query = [...url.searchParams]
     .map(([k, v]) => [rfc3986(k), rfc3986(v)] as const)
@@ -46,15 +58,40 @@ export function sign(input: SignInput): Record<string, string> {
     input.method,
     url.pathname,
     query,
-    names.map((name) => `${name}:${signed.get(name)}\n`).join(''),
+    names.map((name) => `${name}:${headers.get(name)}\n`).join(''),
     signedHeaders,
     input.payloadHash,
   ].join('\n');
-  const scope = `${day}/${input.region}/${input.service}/aws4_request`;
-  const stringToSign = [ALGORITHM, amzDate, scope, sha256Hex(canonical)].join('\n');
-  const signature = hmac(signingKey(input.secretAccessKey, day, input.region, input.service), stringToSign).toString('hex');
+  const amzDate = amzDateOf(input.date);
+  const stringToSign = [ALGORITHM, amzDate, scopeOf(input), sha256Hex(canonical)].join('\n');
+  const key = signingKey(input.secretAccessKey, amzDate.slice(0, 8), input.region, input.service);
+  return { signedHeaders, signature: hmac(key, stringToSign).toString('hex') };
+}
+
+export function sign(input: SignInput): Record<string, string> {
+  const url = new URL(input.url);
+  const sent = canonicalHeaders(url, input.headers);
+  sent.set('x-amz-content-sha256', input.payloadHash);
+  sent.set('x-amz-date', amzDateOf(input.date));
+  const { signedHeaders, signature: sig } = signature(input, url, sent);
+  sent.delete('host');
   return {
     ...Object.fromEntries(sent),
-    authorization: `${ALGORITHM} Credential=${input.accessKeyId}/${scope},SignedHeaders=${signedHeaders},Signature=${signature}`,
+    authorization: `${ALGORITHM} Credential=${input.accessKeyId}/${scopeOf(input)},SignedHeaders=${signedHeaders},Signature=${sig}`,
   };
+}
+
+// Query-string auth. The caller must send exactly `headers` (plus Host) with the request, or the signature fails.
+export function presign(input: PresignInput): string {
+  const url = new URL(input.url);
+  const headers = canonicalHeaders(url, input.headers);
+  const signedHeaders = [...headers.keys()].sort(byCodeUnit).join(';');
+  url.searchParams.set('X-Amz-Algorithm', ALGORITHM);
+  url.searchParams.set('X-Amz-Credential', `${input.accessKeyId}/${scopeOf(input)}`);
+  url.searchParams.set('X-Amz-Date', amzDateOf(input.date));
+  url.searchParams.set('X-Amz-Expires', String(input.expiresSeconds));
+  url.searchParams.set('X-Amz-SignedHeaders', signedHeaders);
+  const { signature: sig } = signature({ ...input, payloadHash: 'UNSIGNED-PAYLOAD' }, url, headers);
+  url.searchParams.set('X-Amz-Signature', sig);
+  return url.toString();
 }

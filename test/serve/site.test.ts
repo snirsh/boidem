@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
 import { siteResponse } from '../../src/serve/respond.js';
 import { handleSiteRequest, parseSitePath } from '../../src/serve/site.js';
-import { memorySource } from '../../src/storage/memory.js';
+import { memoryStore } from '../../src/storage/memory.js';
 import { createSiteStore, type ObjectSource } from '../../src/storage/store.js';
 import { pick, recording, sha256, site, SITE_SECURITY } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
@@ -32,7 +32,7 @@ const objects = {
 };
 const sDeployment = `deployments/${(JSON.parse(String(objects['slugs/s.json'])) as { current: string }).current}.json`;
 
-function serve(source: ObjectSource = memorySource(objects)) {
+function serve(source: ObjectSource = memoryStore(objects)) {
   const recorded = recording(source);
   const store = createSiteStore(recorded.source);
   const request = (path: string, init?: RequestInit) =>
@@ -44,7 +44,7 @@ const blobKeys = (keys: string[]) => keys.filter((key) => key.startsWith('blobs/
 const without = (key: string) => Object.fromEntries(Object.entries(objects).filter(([k]) => k !== key));
 
 function failingAt(prefix: string): ObjectSource {
-  const inner = memorySource(objects);
+  const inner = memoryStore(objects);
   return {
     async get(key) {
       if (key.startsWith(prefix)) throw new Error(ERROR_SECRET);
@@ -295,14 +295,14 @@ describe('errors', () => {
   ];
 
   it.each(broken)('%s gives 500', async (_, fixture) => {
-    const res = await serve(memorySource(fixture)).request('/s/');
+    const res = await serve(memoryStore(fixture)).request('/s/');
     expect(res.status).toBe(500);
     expectOwnPage(await res.text());
   });
 
   it('gives 500 and cancels the body when the blob size disagrees with the manifest', async () => {
     let cancelled = false;
-    const inner = memorySource(objects);
+    const inner = memoryStore(objects);
     const source: ObjectSource = {
       async get(key) {
         const object = await inner.get(key);
@@ -340,7 +340,7 @@ describe('without a store', () => {
 describe('store caching', () => {
   it('caches slug lookups, misses included, for 30 s and manifests for good', async () => {
     let clock = 0;
-    const { keys, source } = recording(memorySource(objects));
+    const { keys, source } = recording(memoryStore(objects));
     const store = createSiteStore(source, { now: () => clock });
     const get = (path: string) => handleSiteRequest(new Request(`https://p.example${path}`), path, store);
     const metadataKeys = () => keys.filter((key) => !key.startsWith('blobs/'));
@@ -365,7 +365,7 @@ describe('store caching', () => {
   });
 
   it('bounds the slug cache so a scan of random slugs cannot grow it forever', async () => {
-    const { keys, source } = recording(memorySource(objects));
+    const { keys, source } = recording(memoryStore(objects));
     const store = createSiteStore(source, { now: () => 0 });
     await store.getSlug('s');
     for (let i = 0; i < 1000; i++) await store.getSlug(`scan-${i}`);
@@ -375,7 +375,7 @@ describe('store caching', () => {
 
   it('retries a read that failed', async () => {
     let down = true;
-    const inner = memorySource(objects);
+    const inner = memoryStore(objects);
     const store = createSiteStore({
       async get(key) {
         if (down) throw new Error('unavailable');

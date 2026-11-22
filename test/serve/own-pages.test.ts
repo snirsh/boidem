@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as reserved from '../../api/reserved.js';
 import { handleSiteRequest } from '../../src/serve/site.js';
-import { memorySource } from '../../src/storage/memory.js';
+import { memoryStore } from '../../src/storage/memory.js';
 import { createSiteStore, type ObjectSource } from '../../src/storage/store.js';
 import { APP_SECURITY, pick, site, SITE_SECURITY } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
@@ -16,7 +16,7 @@ const failing: ObjectSource = {
     throw new Error('down');
   },
 };
-const request = (path: string, init?: RequestInit, source: ObjectSource = memorySource(objects)) =>
+const request = (path: string, init?: RequestInit, source: ObjectSource = memoryStore(objects)) =>
   handleSiteRequest(new Request(`https://p.example${path}`, init), path, createSiteStore(source));
 
 beforeEach(() => {

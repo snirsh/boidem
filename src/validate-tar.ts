@@ -1,6 +1,7 @@
 import { createHash, type Hash } from 'node:crypto';
 import { promises as stream, type Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
+import { contentType, type EntryKind, MAX_SITE_BYTES, normalizePath, pathClaims, Rejection, requireIndexHtml } from './rules.js';
 
 export type RejectionCode =
   | 'bad-digest-claim' | 'digest-mismatch'
@@ -13,10 +14,9 @@ export type ValidationResult =
   | { ok: true; files: ValidatedFile[] }
   | { ok: false; reason: RejectionCode; detail: string; entry?: string };
 
-export const DEFAULT_MAX_BYTES = 100 * 1024 * 1024;
+export const DEFAULT_MAX_BYTES = MAX_SITE_BYTES;
 
 type Failure = Extract<ValidationResult, { ok: false }>;
-type Kind = 'file' | 'dir';
 type Entry = { path: string; size: number };
 type State =
   | { kind: 'header'; buf: Uint8Array; filled: number }
@@ -27,30 +27,15 @@ type State =
 const BLOCK = 512;
 const EOF_MARKER = 2 * BLOCK;
 const GZIP_MAGIC = [0x1f, 0x8b];
-const ENTRY_KINDS = new Map<number, Kind>([[0x30, 'file'], [0x00, 'file'], [0x35, 'dir']]);
-const CONTENT_TYPES = new Map([
-  ['html', 'text/html; charset=utf-8'], ['htm', 'text/html; charset=utf-8'],
-  ['css', 'text/css; charset=utf-8'],
-  ['js', 'text/javascript; charset=utf-8'], ['mjs', 'text/javascript; charset=utf-8'],
-  ['json', 'application/json; charset=utf-8'], ['map', 'application/json; charset=utf-8'],
-  ['svg', 'image/svg+xml; charset=utf-8'], ['xml', 'application/xml; charset=utf-8'],
-  ['txt', 'text/plain; charset=utf-8'], ['md', 'text/markdown; charset=utf-8'],
-  ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['gif', 'image/gif'],
-  ['webp', 'image/webp'], ['avif', 'image/avif'], ['ico', 'image/x-icon'],
-  ['wasm', 'application/wasm'], ['woff', 'font/woff'], ['woff2', 'font/woff2'], ['pdf', 'application/pdf'],
-]);
+const ENTRY_KINDS = new Map<number, EntryKind>([[0x30, 'file'], [0x00, 'file'], [0x35, 'dir']]);
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
-class Rejection extends Error {
-  readonly failure: Failure;
-  constructor(failure: Failure) {
-    super(failure.detail);
-    this.failure = failure;
-  }
+function reject(reason: RejectionCode, detail: string, entry?: string): never {
+  throw new Rejection(reason, detail, entry);
 }
 
-function reject(reason: RejectionCode, detail: string, entry?: string): never {
-  throw new Rejection(entry === undefined ? { ok: false, reason, detail } : { ok: false, reason, detail, entry });
+function failureOf({ reason, message, entry }: Rejection<RejectionCode>): Failure {
+  return entry === undefined ? { ok: false, reason, detail: message } : { ok: false, reason, detail: message, entry };
 }
 
 export async function validateTarGz(
@@ -93,15 +78,13 @@ export async function validateTarGz(
     }
     const files = tar.finish();
     if (gunzip.bytesWritten < received) reject('trailing-data', 'bytes follow the end of the gzip stream');
-    if (!files.some((file) => file.path === 'index.html')) {
-      reject('missing-index-html', 'no index.html at the archive root');
-    }
+    requireIndexHtml(files.map((file) => file.path));
     if (digest.digest('hex') !== claimedSha256.toLowerCase()) {
       reject('digest-mismatch', 'archive sha256 does not match the claim');
     }
     return { ok: true, files };
   } catch (err) {
-    if (err instanceof Rejection) return err.failure;
+    if (err instanceof Rejection) return failureOf(err);
     const failure = gzipFailure(err);
     if (failure) return failure;
     throw err;
@@ -139,7 +122,7 @@ function tarReader(max: number) {
   let total = 0;
   let declared = 0;
   const files: ValidatedFile[] = [];
-  const seen = new Map<string, { spelling: string; kind: Kind; explicit: boolean }>();
+  const claim = pathClaims();
 
   function feed(chunk: Uint8Array): void {
     const room = max - total;
@@ -208,7 +191,7 @@ function tarReader(max: number) {
     if (kind === 'dir' && size !== 0) reject('bad-header', 'directory entry has a non-zero size', raw);
     declared += size;
     if (declared > max) reject('uncompressed-too-large', `declared entry sizes exceed ${max} bytes`, raw);
-    const path = normalize(raw, kind);
+    const path = normalizePath(raw, kind);
     if (path === undefined) return nextHeader();
     claim(path, kind);
     if (kind === 'dir') return nextHeader();
@@ -221,26 +204,6 @@ function tarReader(max: number) {
     files.push({ path, size, sha256: s.hash.digest('hex'), contentType: contentType(path) });
     const padding = (BLOCK - (size % BLOCK)) % BLOCK;
     return padding === 0 ? nextHeader() : { kind: 'padding', remaining: padding };
-  }
-
-  function claim(path: string, kind: Kind): void {
-    const segments = path.split('/');
-    for (let i = 1; i <= segments.length; i++) {
-      const explicit = i === segments.length;
-      const spelling = segments.slice(0, i).join('/');
-      const wanted = explicit ? kind : 'dir';
-      const key = spelling.toLowerCase();
-      const prior = seen.get(key);
-      if (!prior) {
-        seen.set(key, { spelling, kind: wanted, explicit });
-        continue;
-      }
-      if (prior.spelling !== spelling || prior.kind !== wanted) {
-        reject('path-collision', `${JSON.stringify(path)} collides with ${JSON.stringify(prior.spelling)}`, path);
-      }
-      if (explicit && prior.explicit) reject('duplicate-path', `${JSON.stringify(path)} appears twice`, path);
-      prior.explicit ||= explicit;
-    }
   }
 
   function finish(): ValidatedFile[] {
@@ -271,22 +234,4 @@ function pathField(field: Uint8Array): string | undefined {
   } catch {
     return undefined;
   }
-}
-
-function normalize(raw: string, kind: Kind): string | undefined {
-  let path = raw.startsWith('./') ? raw.slice(2) : raw;
-  if (kind === 'dir') {
-    if (path === '' || path === '.') return undefined;
-    if (path.endsWith('/')) path = path.slice(0, -1);
-  }
-  if (/[\\\x00-\x1f\x7f]/.test(path) || path.split('/').some((s) => s === '' || s === '.' || s === '..')) {
-    reject('bad-path', `unsafe path ${JSON.stringify(raw)}`, raw);
-  }
-  return path;
-}
-
-function contentType(path: string): string {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const dot = name.lastIndexOf('.');
-  return CONTENT_TYPES.get(dot === -1 ? '' : name.slice(dot + 1).toLowerCase()) ?? 'application/octet-stream';
 }

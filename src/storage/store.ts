@@ -3,6 +3,17 @@ import { text } from 'node:stream/consumers';
 export type StoredObject = { body: ReadableStream<Uint8Array>; size: number };
 export type ObjectSource = { get(key: string): Promise<StoredObject | null> };
 
+export type Condition = { ifMatch: string } | { ifNoneMatch: '*' };
+export type ObjectStore = {
+  get(key: string): Promise<(StoredObject & { etag: string }) | null>;
+  head(key: string): Promise<{ size: number; etag: string } | null>;
+  putJson(key: string, json: string, condition?: Condition): Promise<{ etag: string } | 'precondition-failed'>;
+  copy(fromKey: string, toKey: string): Promise<void>;
+  delete(key: string): Promise<void>;
+  // A PUT URL for key that only accepts a body of exactly this length and content type.
+  presignPut(key: string, headers: { contentLength: number; contentType: string }): string;
+};
+
 export type SlugRecord = {
   current: string;
   previous: string[];
@@ -63,7 +74,7 @@ export function createSiteStore(source: ObjectSource, { now = Date.now }: { now?
   };
 }
 
-function parseSlugRecord(v: unknown): SlugRecord {
+export function parseSlugRecord(v: unknown): SlugRecord {
   if (
     !isObject(v) ||
     !isHex64(v.current) ||
@@ -78,7 +89,7 @@ function parseSlugRecord(v: unknown): SlugRecord {
   return { current: v.current, previous: v.previous, visibility: v.visibility, createdAt: v.createdAt, lastSeen: v.lastSeen };
 }
 
-function parseManifest(v: unknown): Manifest {
+export function parseManifest(v: unknown): Manifest {
   if (
     !isObject(v) ||
     !isObject(v.files) ||
