@@ -45,6 +45,7 @@
     dayFrom: 0,
     stamp: reduced ? 'revived' : null,
     yaw: -0.18, pitch: 0.2, yawTo: -0.18, pitchTo: 0.2, yawVel: 0,
+    restYaw: -0.18,             // the cork is set down behind-left of wherever the viewer stood
     lift: { x: 0, v: 0, to: 0 },
     slosh: { x: 0, z: 0, vx: 0, vz: 0 },
     ripple: 0,
@@ -74,6 +75,7 @@
     sim.phaseT = 0;
     if (phase === 'reviving') {
       sim.dayFrom = sim.day;
+      sim.restYaw = sim.yawTo;
       sim.stamp = 'revived';
       sim.swirl = 1;
       kick(0.0, 0.16);
@@ -140,7 +142,9 @@
     var rest = function () {
       // Set down upright on the bench, behind and to the left.
       var c = tall ? G.CORK_REST_TALL : G.CORK_REST;
-      return { a: [c[0], 0, c[2]], b: [c[0], G.CORK_IN + G.CORK_OUT, c[2]] };
+      var cs = Math.cos(sim.restYaw), sn = Math.sin(sim.restYaw);
+      var x = c[0] * cs + c[2] * sn, z = -c[0] * sn + c[2] * cs;
+      return { a: [x, 0, z], b: [x, G.CORK_IN + G.CORK_OUT, z] };
     };
     var t;
     if (sim.phase === 'sealed') return seated();
