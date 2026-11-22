@@ -60,9 +60,10 @@ describe('vercel.json', () => {
     expect(spawnSync('git', ['check-ignore', '-q', '--', config.outputDirectory], { cwd: root }).status).toBe(0);
   });
 
-  it('routes /_b to the reserved handler and everything else to the site handler', () => {
+  it('routes /_b/api to the deploy handler, the rest of /_b to the reserved handler, and everything else to the site handler', () => {
     expect(config.rewrites).toStrictEqual([
       { source: '/_b', destination: '/api/reserved' },
+      { source: '/_b/api/:path*', destination: '/api/deploy' },
       { source: '/_b/:path*', destination: '/api/reserved' },
       { source: '/', destination: '/api/serve' },
       { source: '/:slug', destination: '/api/serve' },
