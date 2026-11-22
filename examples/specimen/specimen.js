@@ -36,7 +36,7 @@
   var ROOM = {
     WALLZ: -3.4, FRONT: 2.05, RIDGE: 7.4,
     PIVOT: [-0.95, 5.05, -1.35], CORD: 0.95,
-    SKY: norm3([0.55, 0.8, 0.24]), FOOT: [3.1, 0, -0.7]
+    SKY: norm3([0.55, 0.8, 0.24]), FOOT: [-1.25, 0, -1.2]
   };
   ROOM.WIN = (function () {
     var s = ROOM.SKY, f = ROOM.FOOT, t = (ROOM.RIDGE - f[0] - f[1]) / (s[0] + s[1]);
@@ -92,7 +92,7 @@
   function dustAmount() { return clamp(0.08 + sim.age / 34, 0, 1); }
   function isCorked() { return PHASES[sim.phase].corked; }
   // Drying paper curls; a revived page lies open.
-  function curlTarget() { return isCorked() ? lerp(1.15, 3.1, Math.pow(dryness(), 0.8)) : 0.5; }
+  function curlTarget() { return isCorked() ? lerp(1.55, 3.65, Math.pow(dryness(), 0.8)) : 1.62; }
   function lanternTarget() { return sim.phase === 'reviving' ? 1 : isCorked() ? 0 : 0.42; }
   sim.curl = curlTarget();
 
@@ -114,6 +114,7 @@
     if (reduced) { sim.curl = curlTarget(); sim.lantern = lanternTarget(); }
     syncDom();
     wake();
+    scheduleClock();
   }
 
   function finish() {
@@ -218,24 +219,16 @@
     sim.phaseT += dt;
     sim.time += dt;
 
-    if (ph.clock && !reduced && sim.day < SIM.DAYS) {
-      var dd = dt * SIM.DAYS / SIM.VISIT_S;
-      sim.day = Math.min(SIM.DAYS, sim.day + dd);
-      sim.age += dd;
-      if (sim.day >= SIM.DAYS) { sim.stamp = 'archived'; syncDom(); }
-    }
     if (sim.phase === 'reviving') {
       var k = smooth((sim.phaseT - 0.35) / (SIM.REVIVE_S - 0.45));
       sim.day = sim.dayFrom * (1 - k);
     }
     if (ph.dur > 0 && sim.phaseT >= ph.dur) finish();
 
-    // The opening: the room is dark until the lamp is switched on and set swinging.
     var B = sim.bulb;
-    if (!reduced && B.onAt < 0 && sim.time >= SIM.BULB_AT) switchBulb(true, 0.95);
     if (reduced) { B.ax = B.az = B.vx = B.vz = 0; }
     else {
-      var w2 = 8.2, damp = 0.62;
+      var w2 = 7.2, damp = 1.35;
       B.vx += (-B.ax * w2 - B.vx * damp) * dt;
       B.vz += (-B.az * w2 - B.vz * damp) * dt;
       B.ax += B.vx * dt;
@@ -294,7 +287,26 @@
       sim.ripple > 0.02 || sim.swirl > 0.07 || sim.riseT >= 0 ||
       Math.abs(sim.curl - curlTarget()) > 2e-3 || Math.abs(sim.lantern - lanternTarget()) > 2e-3 ||
       Math.abs(B.ax) + Math.abs(B.az) + Math.abs(B.vx) + Math.abs(B.vz) > 0.01 ||
-      Math.abs(B.power - (B.on ? 1 : 0)) > 0.01 || (B.on && B.warm < 0.995) || (!reduced && B.onAt < 0);
+      Math.abs(B.power - (B.on ? 1 : 0)) > 0.01 || (B.on && B.warm < 0.995);
+  }
+
+  // The glass loses one visible day every five seconds. This low-rate clock changes
+  // the meniscus and the printed day stamp, then asks for exactly one new frame.
+  var clockTimer = 0;
+  function scheduleClock() {
+    if (clockTimer) { clearTimeout(clockTimer); clockTimer = 0; }
+    if (reduced || !ready || !visible || !onscreen || sim.phase !== 'sealed' || sim.day >= SIM.DAYS) return;
+    clockTimer = setTimeout(function () {
+      clockTimer = 0;
+      if (reduced || !visible || !onscreen || sim.phase !== 'sealed' || sim.day >= SIM.DAYS) return;
+      sim.day = Math.min(SIM.DAYS, sim.day + SIM.DAYS / (SIM.VISIT_S / 5));
+      sim.age += SIM.DAYS / (SIM.VISIT_S / 5);
+      sim.curl = curlTarget();
+      if (sim.day >= SIM.DAYS) sim.stamp = 'archived';
+      syncDom();
+      wake();
+      scheduleClock();
+    }, 5000);
   }
 
   /* ---------- words ---------- */
@@ -343,13 +355,20 @@
   var audio = (function () {
     var ctx = null, master = null, noise = null;
     var scheduled = [];
+    var costs = {};
+    var noiseData = new Float32Array(8192);
+    for (var ni = 0; ni < noiseData.length; ni++) noiseData[ni] = Math.random() * 2 - 1;
 
     function ensure() {
+      var started = performance.now();
       if (sim.muted) return null;
       var AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
       if (!ctx) {
+        var part = performance.now();
         try { ctx = new AC(); } catch (e) { return null; }
+        costs.context = performance.now() - part;
+        part = performance.now();
         master = ctx.createGain();
         master.gain.value = 0.8;
         var comp = ctx.createDynamicsCompressor();
@@ -357,12 +376,14 @@
         comp.ratio.value = 4;
         master.connect(comp);
         comp.connect(ctx.destination);
-        var len = Math.floor(ctx.sampleRate * 1.5);
-        noise = ctx.createBuffer(1, len, ctx.sampleRate);
-        var ch = noise.getChannelData(0);
-        for (var i = 0; i < len; i++) ch[i] = Math.random() * 2 - 1;
+        costs.graph = performance.now() - part;
+        part = performance.now();
+        noise = ctx.createBuffer(1, noiseData.length, ctx.sampleRate);
+        noise.getChannelData(0).set(noiseData);
+        costs.buffer = performance.now() - part;
       }
-      if (ctx.state === 'suspended') ctx.resume();
+      if (ctx.state === 'suspended') { var resumed = performance.now(); ctx.resume(); costs.resume = performance.now() - resumed; }
+      costs.ensure = performance.now() - started;
       return ctx;
     }
 
@@ -375,11 +396,13 @@
     function noiseSrc(t0, dur) {
       var s = ctx.createBufferSource();
       s.buffer = noise;
-      s.start(t0, Math.random() * 0.4, dur);
+      s.loop = true;
+      s.start(t0, Math.random() * 0.1, dur);
       return s;
     }
 
     function pop(t0) {
+      var started = performance.now();
       // Cavity resonance: a sine that drops fast, a puff of band-passed noise, a low thump.
       var o = ctx.createOscillator(), g = ctx.createGain();
       o.type = 'sine';
@@ -402,6 +425,7 @@
       env(tg, t0, 0.35, 0.004, 0.16);
       th.connect(tg); tg.connect(master);
       th.start(t0); th.stop(t0 + 0.25);
+      costs.pop = performance.now() - started;
       scheduled.push('pop');
     }
 
@@ -470,12 +494,22 @@
     return {
       uncork: function () {
         if (!ensure()) return;
-        var t = ctx.currentTime + 0.02;
+        var t = ctx.currentTime + 0.06;
         pop(t);
-        air(t + 0.03);
-        ring(t + 0.02, 1);
-        knock(t + 1.3, 0.8);
-        knock(t + 1.52, 0.35);
+        requestAnimationFrame(function () {
+          if (!ctx || ctx.state === 'closed') return;
+          var started = performance.now();
+          air(t + 0.04);
+          ring(t + 0.02, 1);
+          costs.airRing = performance.now() - started;
+          requestAnimationFrame(function () {
+            if (!ctx || ctx.state === 'closed') return;
+            started = performance.now();
+            knock(t + 1.3, 0.8);
+            knock(t + 1.52, 0.35);
+            costs.knocks = performance.now() - started;
+          });
+        });
       },
       recork: function () {
         if (!ensure()) return;
@@ -492,7 +526,7 @@
         if (!ctx) return;
         master.gain.setTargetAtTime(m ? 0 : 0.8, ctx.currentTime, 0.02);
       },
-      info: function () { return { state: ctx ? ctx.state : 'none', scheduled: scheduled.slice() }; }
+      info: function () { return { state: ctx ? ctx.state : 'none', scheduled: scheduled.slice(), costs: Object.assign({}, costs) }; }
     };
   })();
 
@@ -528,7 +562,7 @@
     // Fit the jar and its cork by height, or by width on narrow frames.
     var dist = Math.max(3.0 / (0.6 * 2 * tv), 2.0 / (0.7 * 2 * tv * aspect));
     // Wide frames: the jar sits right of centre, under the lamp's light.
-    var offX = aspect > 1.2 ? Math.min(0.2, 0.12 + (aspect - 1.2) * 0.06) : 0;
+    var offX = aspect > 1.2 ? Math.min(0.3, 0.12 + (aspect - 1.2) * 0.12) : 0.1;
     var offY = tall ? 0.14 : 0.13;
     var target = [-offX * 2 * dist * tv * aspect * 0.5, 1.42 + offY * 2 * dist * tv * 0.5, 0];
     var cp = Math.cos(sim.pitch);
@@ -546,7 +580,7 @@
 
     var B = sim.bulb;
     var sway = reduced ? [0, 0] : [Math.sin(sim.time * 0.83) * 0.012, Math.sin(sim.time * 0.61 + 1.3) * 0.01];
-    var ax = norm([Math.tan(B.ax * 0.4 + sway[0]), -1, Math.tan(B.az * 0.4 + sway[1])]);
+    var ax = norm([Math.tan(B.ax * 1.05 + sway[0]), -1, Math.tan(B.az * 1.05 + sway[1])]);
     var P = ROOM.PIVOT;
     var bulb = [P[0] + ax[0] * ROOM.CORD, P[1] + ax[1] * ROOM.CORD, P[2] + ax[2] * ROOM.CORD];
     var focus = Math.hypot(cam[0], cam[1] - 1.2, cam[2]);
@@ -627,7 +661,7 @@
     c.fillStyle = '#ebe2cd';
     c.fillRect(0, 0, W, H);
     // paper fibre
-    for (var i = 0; i < 900; i++) {
+    for (var i = 0; i < 360; i++) {
       c.fillStyle = 'rgba(120,96,60,' + (rnd() * 0.06).toFixed(3) + ')';
       c.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 3, 1);
     }
@@ -722,49 +756,52 @@
   function drawCard(cv) {
     var c = cv.getContext('2d');
     var W = cv.width, H = cv.height;
-    c.fillStyle = '#efe7d6';
-    c.fillRect(0, 0, W, H);
-    var pad = 26;
-    // nav
-    c.fillStyle = '#1f3fa8';
-    c.fillRect(pad, pad, W - pad * 2, 44);
-    c.fillStyle = '#f4efe4';
-    c.beginPath(); c.arc(pad + 24, pad + 22, 9, 0, Math.PI * 2); c.fill();
-    for (var i = 0; i < 3; i++) c.fillRect(W - pad - 40 - i * 62, pad + 19, 44, 6);
-    // hero
-    c.fillStyle = '#e2401f';
-    c.fillRect(pad, pad + 64, W - pad * 2, 196);
-    c.fillStyle = '#fbf3e3';
-    c.font = '700 78px ' + SERIF;
-    c.textAlign = 'left';
-    c.fillText('Hello,', pad + 26, pad + 160);
-    c.font = 'italic 400 40px ' + SERIF;
-    c.fillText('still here.', pad + 28, pad + 220);
-    // sun block
-    c.fillStyle = '#c6dc2e';
-    c.fillRect(pad, pad + 280, (W - pad * 2) * 0.48, 150);
-    c.fillStyle = '#1f3fa8';
-    c.beginPath(); c.arc(pad + (W - pad * 2) * 0.24, pad + 362, 40, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#2b2118';
-    c.fillRect(pad, pad + 400, (W - pad * 2) * 0.48, 30);
-    // text lines
-    c.fillStyle = 'rgba(43,33,24,0.78)';
-    var tx = pad + (W - pad * 2) * 0.54;
-    for (var l = 0; l < 7; l++) c.fillRect(tx, pad + 288 + l * 21, (W - pad - tx) * (l === 6 ? 0.55 : 0.95 - (l % 3) * 0.08), 8);
-    // three columns
-    var cw = (W - pad * 2 - 28) / 3;
-    var cols = ['#1f3fa8', '#e2401f', '#c6dc2e'];
-    for (var k = 0; k < 3; k++) {
-      var x = pad + k * (cw + 14);
-      c.fillStyle = cols[k];
-      c.fillRect(x, pad + 452, cw, 54);
-      c.fillStyle = 'rgba(43,33,24,0.7)';
-      c.fillRect(x, pad + 518, cw * 0.9, 7);
-      c.fillRect(x, pad + 532, cw * 0.7, 7);
-    }
-    // footer rule
-    c.fillStyle = '#2b2118';
-    c.fillRect(pad, H - pad - 10, W - pad * 2, 3);
+    var pad = 28, ink = '#293a33', rust = '#a95638', paper = '#eadfc7', gold = '#c6a55f';
+    var g = c.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#f0e6d2'); g.addColorStop(1, paper);
+    c.fillStyle = g; c.fillRect(0, 0, W, H);
+    c.fillStyle = 'rgba(88,64,37,.11)'; c.fillRect(0, 0, W, 5);
+    c.fillStyle = ink; c.fillRect(pad, 24, W - pad * 2, 39);
+    c.fillStyle = gold; c.beginPath(); c.arc(pad + 18, 43, 5, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#f1e8d4'; c.font = '600 14px ' + TYPE; c.textAlign = 'left';
+    c.fillText('MOSS & MARGIN', pad + 31, 48);
+    c.textAlign = 'right'; c.fillStyle = 'rgba(241,232,212,.78)'; c.font = '12px ' + TYPE;
+    c.fillText('FIELD NOTES   /   01', W - pad - 9, 47);
+
+    // A tiny landing page, printed in mineral ink on warm stock.
+    c.fillStyle = rust; c.fillRect(pad, 78, W - pad * 2, 177);
+    c.fillStyle = 'rgba(45,37,28,.16)'; c.fillRect(pad, 249, W - pad * 2, 6);
+    c.textAlign = 'left'; c.fillStyle = '#f1e7d2';
+    c.font = 'italic 400 52px ' + SERIF; c.fillText('Hello,', pad + 18, 146);
+    c.font = 'italic 400 34px ' + SERIF; c.fillText('still here.', pad + 21, 193);
+    c.fillStyle = 'rgba(241,231,210,.8)'; c.font = '12px ' + TYPE;
+    c.fillText('A SMALL PLACE TO TAKE ROOT', pad + 22, 225);
+    var sx = W - pad - 74, sy = 163;
+    c.fillStyle = 'rgba(52,43,31,.2)'; c.beginPath(); c.ellipse(sx + 2, sy + 43, 53, 10, 0, 0, Math.PI * 2); c.fill();
+    c.fillStyle = gold; c.beginPath(); c.arc(sx, sy, 43, 0, Math.PI * 2); c.fill();
+    c.fillStyle = '#d5c28e'; c.beginPath(); c.arc(sx - 11, sy - 12, 29, 0, Math.PI * 2); c.fill();
+    c.strokeStyle = ink; c.lineWidth = 3; c.beginPath();
+    c.moveTo(sx - 26, sy + 38); c.quadraticCurveTo(sx - 17, sy + 3, sx - 6, sy - 2);
+    c.moveTo(sx + 5, sy + 39); c.quadraticCurveTo(sx + 10, sy + 6, sx + 24, sy - 7); c.stroke();
+    c.fillStyle = '#596d4c';
+    [[-14, 17, -25, 2], [-8, 8, 4, -10], [12, 13, 26, -2], [17, 3, 31, -15]].forEach(function (v) {
+      c.beginPath(); c.ellipse(sx + v[0], sy + v[1], 5, 12, v[2] * .04, 0, Math.PI * 2); c.fill();
+    });
+
+    c.fillStyle = ink; c.font = '600 15px ' + SERIF; c.fillText('A little light, kept close.', pad, 287);
+    c.fillStyle = 'rgba(41,58,51,.68)';
+    c.fillRect(pad, 302, W - pad * 2, 5); c.fillRect(pad, 315, W - pad * 2 - 54, 5); c.fillRect(pad, 328, W - pad * 2 - 88, 5);
+    c.fillStyle = rust; c.fillRect(pad, 354, 116, 63);
+    c.fillStyle = gold; c.fillRect(pad + 126, 354, 116, 63);
+    c.fillStyle = '#74806a'; c.fillRect(pad + 252, 354, 116, 63);
+    c.fillStyle = 'rgba(41,58,51,.78)'; c.font = '11px ' + TYPE; c.textAlign = 'left';
+    c.fillText('GROW / 01', pad + 8, 385); c.fillText('KEEP / 02', pad + 134, 385); c.fillText('RETURN / 03', pad + 260, 385);
+    c.fillStyle = ink; c.fillRect(pad, 445, W - pad * 2, 2);
+    c.fillStyle = 'rgba(41,58,51,.7)';
+    c.fillRect(pad, 463, W - pad * 2 - 24, 4); c.fillRect(pad, 476, W - pad * 2 - 72, 4);
+    c.fillRect(pad, 489, W - pad * 2 - 112, 4);
+    c.textAlign = 'right'; c.fillStyle = ink; c.font = '11px ' + TYPE;
+    c.fillText('MOSSANDMARGIN / 2026', W - pad, H - 27);
   }
 
   /* ---------- shaders ---------- */
@@ -793,12 +830,12 @@ const float LTH=${f(G.LAB_TH)}, LW=${f(G.LAB_W)}, LY0=${f(G.LAB_Y0)}, LY1=${f(G.
 const float SW=${f(G.SHEET_W)}, SY0=${f(G.SHEET_Y0)}, SY1=${f(G.SHEET_Y1)}; const vec2 SC=vec2(${f(G.SHEET_C[0])},${f(G.SHEET_C[1])});
 const float WALLZ=${f(ROOM.WALLZ)}, FRONT=${f(ROOM.FRONT)}, RIDGE=${f(ROOM.RIDGE)};
 const vec3 SKYD=${v3(ROOM.SKY)}, WC=${v3(ROOM.WIN)};
-const vec2 WH=vec2(.95,.7);
+const vec2 WH=vec2(.58,.44);
 const vec3 FDIR=vec3(.7682,.3585,.5302);
 const vec3 FILLC=vec3(.30,.40,.58)*.32;
-const vec3 SKYC=vec3(.62,.76,1.)*2.4;
+const vec3 SKYC=vec3(.62,.76,1.)*3.1;
 const vec3 AMB=vec3(.010,.009,.009);
-const vec3 SIGG=vec3(.95,.26,.5);
+const vec3 SIGG=vec3(.24,.48,.82);
 float h12(vec2 p){vec3 q=fract(vec3(p.xyx)*.1031);q+=dot(q,q.yzx+33.33);return fract((q.x+q.y)*q.z);}
 float vn(vec2 p){vec2 i=floor(p),u=fract(p);u=u*u*(3.-2.*u);return mix(mix(h12(i),h12(i+vec2(1,0)),u.x),mix(h12(i+vec2(0,1)),h12(i+vec2(1,1)),u.x),u.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.1;a*=.5;}return s;}
@@ -977,6 +1014,12 @@ vec3 wall(vec3 p){
   alb*=1.-.85*gap;
   float knot=smoothstep(.12,.0,length(vec2((fx-.5)*bw,(p.y-(1.+tone*3.))*.6)))*step(.55,tone);
   alb*=1.-.5*knot;
+  float beamA=smoothstep(.22,.12,abs(p.y+abs(p.x)-(RIDGE-.78)));
+  float beamB=smoothstep(.20,.11,abs(p.y+abs(p.x)-(RIDGE-1.68)));
+  float posts=smoothstep(.14,.085,abs(abs(p.x)-2.15))*smoothstep(2.2,2.8,p.y);
+  float timber=max(max(beamA,beamB),posts);
+  float timberGrain=.82+.18*fbm(vec2(p.x*8.,p.y*2.));
+  alb=mix(alb,vec3(.19,.105,.061)*timberGrain,timber);
   vec3 l; vec3 Lb=bulbAt(p,l)*max(l.z,0.);
   vec3 ll; vec3 Ll=lanternAt(p,ll)*max(ll.z,0.);
   float sh=shaftAt(p)*max(SKYD.z,0.);
@@ -1084,7 +1127,7 @@ out vec4 o;
 uniform sampler2D uLab; uniform sampler2D uCard; uniform sampler2D uRoom;
 
 // Where a ray leaving the glass lands in the attic, read back from the room pass with a little dispersion.
-vec3 behind(vec3 pw,vec3 dw){
+vec3 behind(vec3 pw,vec3 dw,vec3 wallN,float thickness){
   float t=40.;
   if(dw.y<0.) t=min(t,-pw.y/dw.y);
   if(dw.z<0.) t=min(t,(WALLZ-pw.z)/dw.z);
@@ -1095,7 +1138,12 @@ vec3 behind(vec3 pw,vec3 dw){
   if(cv.z<.2) return env(dw);
   vec2 uv=.5+.5*vec2(cv.x/(cv.z*uTv*uRes.x/uRes.y),cv.y/(cv.z*uTv));
   vec2 uv0=gl_FragCoord.xy/uRes, off=uv-uv0;
-  vec3 c=vec3(dec(texture(uRoom,uv0+off*1.035).rgb).r,dec(texture(uRoom,uv).rgb).g,dec(texture(uRoom,uv0+off*.965).rgb).b);
+  vec2 ncam=vec2(dot(wallN,uCamM[0]),dot(wallN,uCamM[1]));
+  vec2 normalBend=ncam*vec2(1./(cv.z*uTv*uRes.x/uRes.y),1./(cv.z*uTv))*(.34+1.0*thickness);
+  vec2 refracted=clamp(uv0+off*2.25+normalBend,vec2(.001),vec2(.999));
+  vec3 c=vec3(dec(texture(uRoom,clamp(uv0+off*2.25+normalBend*1.12,vec2(.001),vec2(.999))).rgb).r,
+              dec(texture(uRoom,refracted).rgb).g,
+              dec(texture(uRoom,clamp(uv0+off*2.25+normalBend*.88,vec2(.001),vec2(.999))).rgb).b);
   vec2 e=min(uv,1.-uv); float inside=smoothstep(0.,.02,min(e.x,e.y));
   return mix(env(dw),c,inside);
 }
@@ -1148,19 +1196,24 @@ vec4 sheet(vec3 o,vec3 d,mat3 L2W,out float t){
     float dryHere=clamp(mix(uDry*.55,uDry*1.1+.25,1.-sub),0.,1.);
     float tide=exp(-pow((p.y-uFill)/.025,2.))*uDry;
     vec3 col=desat(tex,dryHere*.85)*mix(vec3(1),vec3(.9,.76,.55),dryHere);
+    float fibre=vn(uv*vec2(170.,230.))*.045+vn(uv.yx*vec2(45.,310.))*.025;
+    col*=.95+fibre;
     vec2 cw=uv*vec2(5.,6.)+vec2(vn(uv*9.),vn(uv*9.+4.))*.8;
     float cr=smoothstep(.03,.0,vedge(cw))*smoothstep(.55,.95,dryHere)*smoothstep(.35,.75,vn(uv*4.+2.));
     col*=1.-cr*.55; col*=1.-tide*.35;
     col*=1.-.35*smoothstep(.06,0.,min(e.x,e.y))*dryHere;
+    float fold=exp(-pow((uv.x-.52)/.035,2.))*(.7+.3*sin(uv.y*PI));
+    col*=1.-fold*.14;
     vec3 pw=uJP+L2W*p; vec3 nw=L2W*(back?-nrm:nrm);
     vec3 l; vec3 Lb=bulbAt(pw,l)*vec3(1.,.9,.72);
     float ndl=dot(nw,l);
     // Thin paper: what lights the far side shows through, coloured by the print.
-    vec3 trans=Lb*max(-ndl,0.)*.75*desat(through,dryHere*.8)*(1.-dryHere*.5);
-    vec3 lit=Lb*max(ndl,0.)*.8+FILLC*1.2+AMB*4.+vec3(.05,.035,.02)*(1.-uDry);
-    vec3 outc=col*lit+trans*(back?1.:.7);
-    float lan=uGlow*.18+uLantern*1.1;
-    outc+=desat(through,dryHere)*vec3(1.,.8,.55)*lan*(back?.55:1.)*(1.-dryHere*.7);
+    vec3 transTint=mix(vec3(1.,.55,.24),desat(through,dryHere*.7),.56);
+    vec3 trans=Lb*max(-ndl,0.)*.20*transTint*(.78+fibre)*(1.-dryHere*.42);
+    vec3 lit=Lb*max(ndl,0.)*.22+FILLC*.56+AMB*2.5+vec3(.025,.018,.012)*(1.-uDry);
+    vec3 outc=col*lit+trans*(back?1.:.62);
+    float lan=uGlow*.08+uLantern*.48;
+    outc+=desat(through,dryHere)*vec3(1.,.68,.37)*lan*(back?.58:1.)*(1.-dryHere*.7);
     outc*=mix(vec3(1),vec3(1.,.86,.55),sub*(1.-uDry)*.4);
     return vec4(outc,alpha);
   }
@@ -1284,7 +1337,7 @@ vec3 jar(vec3 ro,vec3 rd,inout float depth,out bool hit){
           vec3 back=vec3(.8,.75,.64)*(Lb*.35+FILLC*.6+AMB*3.); back*=1.-.25*texture(uLab,vec2(luv.x,luv.y)).r; col+=thr*back; return col; } }
       vec3 nd=refract(d,n,1.5);
       if(dot(nd,nd)<.5){ d=reflect(d,n); continue; }
-      col+=thr*behind(uJP+L2W*p,L2W*nd);
+      col+=thr*behind(uJP+L2W*p,L2W*nd,L2W*n,tm);
       return col;
     } else {
       o=p;
@@ -1297,11 +1350,11 @@ vec3 jar(vec3 ro,vec3 rd,inout float depth,out bool hit){
       float fo=o.y-dot(uSlosh,o.xz)-uFill, fd=d.y-dot(uSlosh,d.xz);
       if(abs(fd)>1e-5){ float t=-fo/fd; if(t>2e-4&&t<tm){ vec3 q=o+d*t; if(dot(q.xz,q.xz)<RI*RI&&q.y>BOT){tm=t;nx=3;} } }
       float tc; vec4 cc=sheet(o,d,L2W,tc); if(tc>0.&&tc<tm){tm=tc;nx=4;}
-      if(tm>1e8){ col+=thr*behind(uJP+L2W*o,L2W*d); return col; }
+      if(tm>1e8){ col+=thr*behind(uJP+L2W*o,L2W*d,vec3(0),0.); return col; }
       vec3 seg0=o;
       p=o+d*tm;
       if(wet){
-        vec3 sig=mix(vec3(.05,.2,.72),vec3(.14,.3,.7),uDry);
+        vec3 sig=mix(vec3(.025,.08,.16),vec3(.08,.16,.28),uDry);
         thr*=exp(-sig*tm);
         vec3 mid=uJP+L2W*(seg0+d*tm*.5); vec3 l; vec3 Lb=bulbAt(mid,l);
         // Amber in-scatter: lamp light caught in the fluid, plus the page's own glow.
@@ -1314,7 +1367,7 @@ vec3 jar(vec3 ro,vec3 rd,inout float depth,out bool hit){
       if(nx==4){ col+=thr*cc.rgb*cc.a; if(cc.a>.99) return col; thr*=1.-cc.a; continue; }
       if(nx==1){ col+=thr*sediment(p,false); return col; }
       if(nx==2){ if(uCorkSeat<JH){ col+=thr*cork(uJP+L2W*p,L2W*vec3(0,-1,0),L2W*d)*.4; return col; }
-        col+=thr*behind(uJP+L2W*p,L2W*d); return col; }
+        col+=thr*behind(uJP+L2W*p,L2W*d,L2W*vec3(0,1,0),tm); return col; }
       if(nx==3){
         vec3 ns=normalize(vec3(-uSlosh.x,1.,-uSlosh.y));
         if(uRipple>.01){ ns=normalize(ns+vec3(sin(p.x*19.+uTime*7.),0.,cos(p.z*17.-uTime*6.))*.05*uRipple); }
@@ -1352,7 +1405,7 @@ vec3 air(vec3 ro,vec3 rd,float tmax){
     vec3 l; vec3 Lb=bulbAt(p,l);
     float g=dot(-l,rd); float ph=.2+1.7*pow(max(-g,0.),6.)+.2*max(g,0.);
     acc+=Lb*ph*dust;
-    acc+=SKYC*uSky*shaftAt(p)*(.6+2.*pow(max(dot(rd,-SKYD),0.),3.))*dust*.45;
+    acc+=SKYC*uSky*shaftAt(p)*(.6+2.*pow(max(dot(rd,-SKYD),0.),3.))*dust*.86;
   }
   return acc*dt*.032;
 }
@@ -1518,9 +1571,9 @@ void main(){
     { name: 'no-caustics', dof: false, caustics: false, bloom: true },
     { name: 'no-bloom',    dof: false, caustics: false, bloom: false }
   ];
-  var MIN_SCALE = 0.45;
+  var minScale = 0.45;
 
-  var gl = null, hdr = false, P = {}, labTex = null, cardTex = null, labCanvas = null;
+  var gl = null, hdr = false, P = {}, labTex = null, reviveTex = null, cardTex = null, labCanvas = null;
   var T = { room: null, scene: null, down: [], up: [] };
   var labKey = '';
   var dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -1528,7 +1581,9 @@ void main(){
   var scale = baseScale, level = 0;
   var cssW = 0, cssH = 0, frames = 0, rendererName = null;
   var visible = true, onscreen = true;
-  var rafId = 0, lastT = 0, skip = false;
+  var rafId = 0, lastT = 0;
+  var heroTimer = 0;
+  var heroPending = !reduced;
   var intervals = [], goodRuns = 0;
   var ready = false;
   var lastFs = null;
@@ -1584,6 +1639,13 @@ void main(){
     var par = gl.getExtension('KHR_parallel_shader_compile');
     var info = gl.getExtension('WEBGL_debug_renderer_info');
     rendererName = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
+    if (/SwiftShader/i.test(rendererName)) {
+      // This is an emulator path, not a phone GPU: start at its safe budget
+      // instead of spending several seconds measuring frames that will be dropped.
+      level = LEVELS.length - 1;
+      minScale = 0.22;
+      baseScale = scale = minScale;
+    }
     hdr = probeHdr();
 
     var head = common(hdr);
@@ -1596,11 +1658,19 @@ void main(){
 
     labCanvas = doc.createElement('canvas');
     labCanvas.width = 640; labCanvas.height = 512;
+    var initialDay = reduced ? 0 : SIM.START_DAY;
+    var initialStamp = reduced ? 'revived' : null;
+    drawLabel(labCanvas, initialDay, initialStamp);
+    labKey = initialDay + '|' + (initialStamp || '');
+    labTex = makeTex(labCanvas);
+    var reviveCanvas = doc.createElement('canvas');
+    reviveCanvas.width = 640; reviveCanvas.height = 512;
+    drawLabel(reviveCanvas, 0, 'revived');
+    reviveTex = makeTex(reviveCanvas);
     var cardCanvas = doc.createElement('canvas');
     cardCanvas.width = 480; cardCanvas.height = 600;
     drawCard(cardCanvas);
     cardTex = makeTex(cardCanvas);
-    labTex = makeTex(labCanvas);
     gl.bindVertexArray(gl.createVertexArray());
 
     var list = Object.keys(P).map(function (k) { return P[k]; });
@@ -1615,6 +1685,12 @@ void main(){
       ready = true;
       root.dataset.render = 'webgl';
       wake();
+      scheduleClock();
+      if (!reduced) heroTimer = setTimeout(function () {
+        heroTimer = 0;
+        heroPending = false;
+        if (ready && !sim.bulb.on) switchBulb(true, 1.15);
+      }, SIM.BULB_AT * 1000);
     };
     if (par) {
       var poll = function () {
@@ -1632,17 +1708,16 @@ void main(){
   function makeTex(cv) {
     var t = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    upload(t, cv);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
     return t;
   }
   function upload(t, cv) {
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
-    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, cv);
   }
 
   function target(w, h) {
@@ -1748,8 +1823,10 @@ void main(){
     allocate(w, h);
     var fs = frameState(w, h);
     lastFs = fs;
-    var key = Math.floor(sim.day) + '|' + sim.stamp;
-    if (key !== labKey) { labKey = key; drawLabel(labCanvas, sim.day, sim.stamp); upload(labTex, labCanvas); }
+    var labDay = sim.phase === 'reviving' ? 0 : Math.floor(sim.day);
+    var key = labDay + '|' + sim.stamp;
+    var reviveLabel = labDay === 0 && sim.stamp === 'revived';
+    if (key !== labKey && !reviveLabel) { labKey = key; drawLabel(labCanvas, labDay, sim.stamp); upload(labTex, labCanvas); }
     var U = frameUniforms(fs, w, h), L = LEVELS[level];
 
     into(T.room);
@@ -1758,7 +1835,7 @@ void main(){
 
     into(T.scene);
     gl.useProgram(P.comp.p); setUniforms(P.comp, U);
-    bindTex(P.comp, 'uLab', 0, labTex);
+    bindTex(P.comp, 'uLab', 0, reviveLabel ? reviveTex : labTex);
     bindTex(P.comp, 'uCard', 1, cardTex);
     bindTex(P.comp, 'uRoom', 2, T.room.tex);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -1813,39 +1890,28 @@ void main(){
     if (frames === 1) requestAnimationFrame(function () { root.dataset.ready = '1'; });
   }
 
-  // Frame scheduling. With motion allowed the attic is alive (the lamp's last sway, dust, caustics), so it
-  // renders every frame while something moves and drops to every other frame once the room is at rest.
-  // With reduced motion nothing moves on its own and a frame is drawn only when the visitor changes something.
-  // Hidden tabs and an offscreen canvas draw nothing.
+  // A frame is scheduled only for a moving transition or a visible change.
   function wake() {
     if (!ready || rafId || !visible || !onscreen) return;
     rafId = requestAnimationFrame(frame);
   }
 
   function frame(now) {
-    rafId = 0;
+    // Reserve the scheduler while stepping: a phase transition can call wake()
+    // from inside step(), and must not start a second RAF chain.
+    rafId = -1;
     var moving = lastT > 0;
     var dt = moving ? Math.min((now - lastT) / 1000, 0.1) : 1 / 60;
-    var anim = animating();
-    var resting = !reduced && !anim && now - sim.lastInput > 4000;
-    if (resting && skip) {
-      skip = false;
-      lastT = now;
-      if (visible && onscreen) rafId = requestAnimationFrame(frame);
-      return;
-    }
-    skip = resting;
     step(dt);
     sizeCanvas();
     render();
-    if (moving && !resting && !pinned) adapt(dt);
+    var anim = animating();
+    if (moving && anim && !pinned) adapt(dt);
     syncDom();
-    lastT = 0;
-    if (!visible || !onscreen) return;
-    if (!reduced || animating() || rafId) {
+    if (visible && onscreen && animating()) {
       lastT = now;
-      if (!rafId) rafId = requestAnimationFrame(frame);
-    }
+      rafId = requestAnimationFrame(frame);
+    } else { lastT = 0; rafId = 0; }
   }
 
   // Step down the ladder when frames run long; climb back only after a sustained run of fast frames.
@@ -1858,7 +1924,7 @@ void main(){
     if (med > 0.0185) {
       goodRuns = 0;
       if (level < LEVELS.length - 1) level++;
-      else if (scale > MIN_SCALE) scale = Math.max(MIN_SCALE, scale * 0.85);
+      else if (scale > minScale) scale = Math.max(minScale, scale * 0.85);
     } else if (med < 0.0135) {
       if (++goodRuns >= 4) {
         goodRuns = 0;
@@ -2011,18 +2077,22 @@ void main(){
     visible = doc.visibilityState === 'visible';
     lastT = 0;
     if (visible) wake();
+    scheduleClock();
   });
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(function (entries) {
       onscreen = entries[entries.length - 1].isIntersecting;
       lastT = 0;
       if (onscreen) wake();
+      scheduleClock();
     }).observe(canvas);
   }
   canvas.addEventListener('webglcontextlost', function (e) {
     e.preventDefault();
     ready = false;
     if (rafId) cancelAnimationFrame(rafId);
+    if (heroTimer) clearTimeout(heroTimer);
+    if (clockTimer) clearTimeout(clockTimer);
     showStill();
   });
 
@@ -2032,7 +2102,7 @@ void main(){
         state: sim.phase, corked: isCorked(), day: sim.day, fill: fillFor(sim.day), dust: dustAmount(),
         prints: sim.prints.length, yaw: sim.yaw, pitch: sim.pitch, lift: sim.lift.x, muted: sim.muted,
         bulb: { on: sim.bulb.on, power: sim.bulb.power, swing: Math.hypot(sim.bulb.ax, sim.bulb.az) },
-        curl: sim.curl, lantern: sim.lantern, settled: !animating(),
+        curl: sim.curl, lantern: sim.lantern, settled: !heroPending && !animating(),
         reducedMotion: reduced, renderScale: scale, baseScale: baseScale, dpr: dpr, effectiveDpr: dpr * scale,
         quality: LEVELS[level].name, hdr: hdr, frames: frames,
         webgl: root.dataset.render === 'webgl', renderer: rendererName, audio: audio.info()
