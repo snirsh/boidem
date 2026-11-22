@@ -1,2 +1,2 @@
 # boidem
-single-tenant publish-in-one-step static hosting at p.snirsh.codes
+single-tenant publish-in-one-step static hosting at boidem.snirsh.codes

@@ -58,11 +58,11 @@ describe('the built boidem binary', () => {
     const deployed = await boidem(['deploy', dir, '--slug', 'from-bin', '--public'], env);
     expect(deployed).toStrictEqual({
       code: 0,
-      stdout: 'slug: from-bin\nuploaded 2 of 2 files (12 bytes), 0 deduped\nhttps://p.snirsh.codes/from-bin/\n',
+      stdout: 'slug: from-bin\nuploaded 2 of 2 files (12 bytes), 0 deduped\nhttps://boidem.snirsh.codes/from-bin/\n',
       stderr: '',
     });
     expect(await server.get('/from-bin/')).toStrictEqual({ status: 200, body: 'built bin' });
     const again = await boidem(['deploy', dir, '--slug', 'from-bin'], env);
-    expect(again.stdout).toBe('slug: from-bin\nunchanged\nhttps://p.snirsh.codes/from-bin/\n');
+    expect(again.stdout).toBe('slug: from-bin\nunchanged\nhttps://boidem.snirsh.codes/from-bin/\n');
   });
 });

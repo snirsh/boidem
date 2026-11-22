@@ -3,7 +3,7 @@
 Status: draft for review. Owner: Snir. Scope: v1.
 
 boidem turns a built folder, a single HTML file, or a Markdown file into a URL at
-`https://p.snirsh.codes/<slug>/` in one command. It has one tenant (Snir) and his agents.
+`https://boidem.snirsh.codes/<slug>/` in one command. It has one tenant (Snir) and his agents.
 It runs only on free tiers: Vercel Hobby for compute, Cloudflare R2 for storage.
 
 Lineage. Shopify's Quick ([shopify.engineering/quick](https://shopify.engineering/quick))
@@ -18,7 +18,7 @@ CLI + remote MCP + stdio bridge surfaces.
 ```
 CLI / agent ──(manifest, finalize)──> Vercel Functions  ──> R2 (JSON metadata, blobs)
      └──────(presigned PUT, per blob)──────────────────────> R2
-browser ──> p.snirsh.codes/<slug>/<path> ──> Vercel Function ──stream──> R2 blob
+browser ──> boidem.snirsh.codes/<slug>/<path> ──> Vercel Function ──stream──> R2 blob
 ```
 
 - **Serving and API**: one Vercel project on Hobby, Node.js functions, path routing via
@@ -125,7 +125,7 @@ Referrer-Policy: no-referrer
 
 ## 5. Isolation and auth
 
-**Threat.** Sites and the app share the origin `p.snirsh.codes`. Site code is untrusted
+**Threat.** Sites and the app share the origin `boidem.snirsh.codes`. Site code is untrusted
 (agent-generated). Without isolation, site JS could read app cookies or call
 `/_b/api` with Snir's credentials.
 
@@ -138,7 +138,7 @@ Referrer-Policy: no-referrer
   security boundary against same-origin JS. The sandbox is the boundary.
 - The sandbox only protects responses that carry it. A site byte served by any route
   without the header (a raw-file route, an error page, a misconfigured rewrite) runs
-  as `p.snirsh.codes` with full access. Rules: a single response helper sets the
+  as `boidem.snirsh.codes` with full access. Rules: a single response helper sets the
   headers; there is no raw-blob route; a test asserts the header on 200/304/404/401/500
   for site routes.
 - The app lives under `/_b/`, which no slug can claim (slugs must start with
@@ -252,7 +252,7 @@ Only steps that need Snir's own accounts or secrets:
 4. Register the passkey once at `/_b/setup`, then delete `SETUP_TOKEN` from env.
 5. Run `boidem device add` on each machine that should publish.
 
-Done by others: vercel-keeper creates the Vercel project and the `p.snirsh.codes` DNS
+Done by others: vercel-keeper creates the Vercel project and the `boidem.snirsh.codes` DNS
 record, requested via sous-chef.
 
 ## 10. Out of scope
@@ -276,5 +276,5 @@ shown how the existing pieces already do it; anything new goes to Snir as a prop
 4. **Archive retention before GC.** Recommend 90 days. Storage is cheap at this scale.
 5. **Next.js or plain functions?** Recommend plain Node functions + `vercel.json`. Less
    code, cold starts, and surface.
-6. **What does `p.snirsh.codes/` show?** Recommend a CSP'd 404. The site list lives
+6. **What does `boidem.snirsh.codes/` show?** Recommend a CSP'd 404. The site list lives
    behind login at `/_b/`.

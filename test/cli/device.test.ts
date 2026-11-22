@@ -136,9 +136,9 @@ describe('base URL', () => {
   const answer401 = vi.fn<typeof fetch>(async () => Response.json({ error: 'unauthorized' }, { status: 401 }));
   const firstUrl = () => String(answer401.mock.calls.at(-1)![0]);
 
-  it('defaults to https://p.snirsh.codes', async () => {
+  it('defaults to https://boidem.snirsh.codes', async () => {
     await cli(['deploy', site(), '--slug', 's'], env(), { fetchImpl: answer401 });
-    expect(firstUrl()).toBe('https://p.snirsh.codes/_b/api/deploy');
+    expect(firstUrl()).toBe('https://boidem.snirsh.codes/_b/api/deploy');
   });
 
   it('accepts http://localhost', async () => {
@@ -157,7 +157,7 @@ describe('base URL', () => {
     ['--base-url', 'http://example.com'],
     ['--base-url', 'http://10.0.0.1:3000'],
     ['--base-url', 'ftp://localhost'],
-    ['env', 'http://p.snirsh.codes'],
+    ['env', 'http://boidem.snirsh.codes'],
   ])('refuses %s %s before any network call', async (where, url) => {
     const fetchSpy = vi.fn<typeof fetch>();
     const args = ['deploy', site(), '--slug', 's', ...(where === 'env' ? [] : ['--base-url', url])];
