@@ -1,8 +1,19 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": null,
-  "buildCommand": "mkdir -p dist/static",
+  "buildCommand": "rm -rf dist/static && mkdir -p dist/static/_b && printf '\\n' > dist/static/_b/empty.txt",
   "outputDirectory": "dist/static",
+  "headers": [
+    {
+      "source": "/_b/(.*)",
+      "headers": [
+        { "key": "content-security-policy", "value": "default-src 'none'; frame-ancestors 'none'" },
+        { "key": "x-content-type-options", "value": "nosniff" },
+        { "key": "referrer-policy", "value": "no-referrer" },
+        { "key": "cache-control", "value": "no-store" }
+      ]
+    }
+  ],
   "rewrites": [
     { "source": "/_b", "destination": "/api/reserved" },
     { "source": "/_b/:path*", "destination": "/api/reserved" },

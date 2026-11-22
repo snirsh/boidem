@@ -1,15 +1,17 @@
-import { execFileSync, execSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { APP_SECURITY } from '../../src/serve/respond.js';
 
 const root = fileURLToPath(new URL('../..', import.meta.url));
 const config = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')) as {
   framework: unknown;
   buildCommand: string;
   outputDirectory: string;
+  headers: unknown;
   rewrites: unknown;
 };
 
@@ -23,14 +25,34 @@ describe('vercel.json', () => {
     expect(['', '.', './', '/']).not.toContain(config.outputDirectory);
   });
 
-  it('has a build command that creates the output directory', () => {
+  it('has an idempotent build command that emits only the reserved placeholder', () => {
     const dir = mkdtempSync(join(tmpdir(), 'boidem-build-'));
     try {
-      execSync(config.buildCommand, { cwd: dir, stdio: 'ignore' });
-      expect(statSync(join(dir, config.outputDirectory)).isDirectory()).toBe(true);
+      const out = join(dir, config.outputDirectory);
+      mkdirSync(out, { recursive: true });
+      writeFileSync(join(out, 'stale.html'), 'left over');
+      execFileSync('sh', ['-c', config.buildCommand], { cwd: dir, stdio: 'ignore' });
+      execFileSync('sh', ['-c', config.buildCommand], { cwd: dir, stdio: 'ignore' });
+      const files = readdirSync(out, { recursive: true, withFileTypes: true })
+        .filter((entry) => entry.isFile())
+        .map((entry) => join(entry.parentPath, entry.name).slice(out.length + 1));
+      expect(files).toStrictEqual(['_b/empty.txt']);
+      expect(readFileSync(join(out, '_b/empty.txt'), 'utf8')).toBe('\n');
+      for (const file of files) {
+        expect(execFileSync('git', ['ls-files', '--', file], { cwd: root, encoding: 'utf8' })).toBe('');
+      }
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it('sends the app security headers on static files under /_b and adds no other header rule', () => {
+    expect(config.headers).toStrictEqual([
+      {
+        source: '/_b/(.*)',
+        headers: Object.entries({ ...APP_SECURITY, 'cache-control': 'no-store' }).map(([key, value]) => ({ key, value })),
+      },
+    ]);
   });
 
   it('can publish no tracked file as static output', () => {
