@@ -29,7 +29,7 @@
   --plaster:#0f1a21;--plaster-hi:#1a2932;--plaster-lo:#0a1217;
   --ink:#e9ece5;--ink-2:#a9b7bd;--shade:0 0 0;
   --shutter:#123d36;--on-shutter:#eef1ec;--on-shutter-2:#a9cdbf;
-  --sun:#f4bd3c;--sun-hi:#f6c24a;--glass:#22343f;--kraft:#8f7c58;--code-bg:#08100f;--code-fg:#e9ece5;
+  --sun:#f4bd3c;--sun-hi:#f6c24a;--attic:rgb(244 189 60/.4);--glass:#22343f;--kraft:#8f7c58;--code-bg:#08100f;--code-fg:#e9ece5;
 }}
 *,*::before,*::after{box-sizing:border-box}
 html{scroll-behavior:smooth;scrollbar-color:var(--ink-2) var(--plaster);-webkit-text-size-adjust:100%}
@@ -82,6 +82,7 @@ p{margin:0 0 1em;max-width:62ch;text-wrap:pretty}
 .cmd pre{margin:0;padding:18px 22px;background:var(--code-bg);color:var(--code-fg);border:2px solid var(--ink);border-radius:3px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font-size:.98rem;box-shadow:0 16px 26px -18px rgb(var(--shade)/.7)}
 .cmd pre code{font-size:inherit}
 .cmd .p{color:var(--sun)}
+@media (max-width:760px){.cmd pre{font-size:clamp(.72rem,3.4vw,.98rem);padding:16px;overflow-wrap:normal}}
 .cmd .o{opacity:.78}
 .cmd .u{color:var(--sun)}
 .cmd figcaption,.cap{font-size:.92rem;color:var(--ink-2);margin-top:10px}
@@ -94,16 +95,19 @@ p{margin:0 0 1em;max-width:62ch;text-wrap:pretty}
 .door .k{fill:none;stroke:var(--ink);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
 .door .lo{fill:var(--plaster-lo)}.door .hi{fill:var(--plaster-hi)}
 .door .gr{fill:var(--shutter)}.door .su{fill:var(--sun)}.door .kr{fill:var(--kraft)}
-.door .dk{fill:rgb(var(--shade)/.55)}
+.door .dk{fill:var(--attic,rgb(var(--shade)/.55))}
 .door .sh{fill:rgb(var(--shade)/.12)}
 .door .ln{fill:none;stroke:var(--on-shutter);stroke-opacity:.35;stroke-width:2}
+.door .lamp,.door .pool{display:none}
+.door .glow,.door .pool{fill:var(--sun);opacity:.3;filter:blur(7px)}
+@media (prefers-color-scheme:dark){.door .lamp,.door .pool{display:inline}.door .lamp .k{fill:var(--sun)}}
 .door text{font:700 15px var(--display);fill:#14222c}
 .pun{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:baseline;margin-top:calc(var(--m)*3);font-size:1rem;color:var(--ink-2);max-width:56ch}
 .pun [lang="he"]{font-size:1.3rem;font-weight:700;color:var(--ink)}
 
 /* floors */
 .floor{padding-block:clamp(48px,7vw,96px) clamp(16px,3vw,40px)}
-.floor::before{content:"";display:block;height:18px;margin:0 0 clamp(40px,6vw,64px) calc(var(--gut)*-1);background:var(--plaster-hi);border:2px solid var(--ink);border-left:0;border-radius:0 12px 12px 0;box-shadow:0 18px 8px -8px rgb(var(--shade)/.16);transform-origin:0 50%}
+.floor::before{content:"";display:block;height:26px;margin:0 0 clamp(48px,6vw,72px);background:var(--plaster-hi);border:2px solid var(--ink);border-radius:2px 16px 16px 2px;box-shadow:inset 0 6px 0 var(--plaster-hi),inset 0 7px 0 var(--ink),12px 16px 1px -2px rgb(var(--shade)/.2);transform-origin:0 50%}
 .split::before{grid-column:1/-1}
 .split{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:clamp(28px,5vw,80px);align-items:start}
 .lead{font-size:1.2rem}
@@ -167,7 +171,7 @@ p{margin:0 0 1em;max-width:62ch;text-wrap:pretty}
 .dg .bd circle{fill:var(--sun)}
 .dg .bd text{font:700 12px var(--body);fill:#14222c;text-anchor:middle}
 .steps{grid-column:1;grid-row:1;list-style:none;margin:0;padding:0;counter-reset:s}
-.steps h3{font-size:1.15rem;color:var(--on-shutter-2);padding-top:12px;margin-bottom:8px}
+.steps h3{font-size:1.75rem;padding:24px 0 12px;margin-bottom:8px;border-bottom:2px solid var(--on-shutter-2)}
 .step{counter-increment:s;position:relative;min-height:56vh;padding:18px 0 0 58px}
 .step::before{content:counter(s);position:absolute;left:0;top:14px;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;background:var(--on-shutter);color:#14222c;font:700 1rem/1 var(--body)}
 .step::after{content:"";position:absolute;left:0;top:14px;width:38px;height:38px;border-radius:50%;background:var(--sun);mix-blend-mode:multiply;opacity:0}
@@ -210,7 +214,6 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 @media (max-width:420px){.top .nav-2{display:none}}
 
 /* ---------- motion: CSS scroll-driven, where supported ---------- */
-@keyframes rise{from{opacity:0;transform:translateY(28px)}}
 @keyframes slab{from{transform:scaleX(.12)}}
 @keyframes draw{from{stroke-dashoffset:1}to{stroke-dashoffset:0}}
 @keyframes fade{from{opacity:0;transform:translateY(8px)}}
@@ -226,7 +229,6 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 }
 @media (prefers-reduced-motion:no-preference){
   @supports (animation-timeline:view()){
-    .rise{animation:rise linear both;animation-timeline:view();animation-range:entry 0% entry 80%}
     .floor::before{animation:slab linear both;animation-timeline:view();animation-range:entry 0% cover 30%}
     .rib i{animation:lit linear both;animation-timeline:view();animation-range:entry 20% cover 45%}
     .nope li::after{animation:strike linear both;animation-timeline:view();animation-range:entry 60% cover 50%}
@@ -248,8 +250,6 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
   }
 }
 /* ---------- motion: IntersectionObserver fallback (.io set by script) ---------- */
-.io .rise{transition:opacity .7s cubic-bezier(.16,1,.3,1),transform .7s cubic-bezier(.16,1,.3,1)}
-.io .rise:not(.in){opacity:0;transform:translateY(28px)}
 .io .floor::before{transition:transform 1s cubic-bezier(.16,1,.3,1)}
 .io .floor:not(.in)::before{transform:scaleX(.12)}
 .io .rib i{transition:transform 1.1s cubic-bezier(.16,1,.3,1) .15s}
@@ -281,11 +281,11 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 <main id="main">
 <section class="wrap hero" aria-labelledby="hero-h">
   <div>
-    <h1 id="hero-h"><span class="wm">boidem</span> <span class="hook">puts your site up in the attic. One&nbsp;command.</span></h1>
+    <h1 id="hero-h"><span class="wm">boidem</span> <span class="hook">puts your site up in the attic. one&nbsp;command.</span></h1>
     <p class="entry"><span class="hw" lang="he" dir="rtl">בוידעם</span> <span class="pr">boy·dem</span> <i>n.</i> The little loft above the front door of an Israeli apartment, where the suitcases, the winter duvets and the Pesach dishes wait for their season. <b>Here:</b> where websites wait for theirs.</p>
     <figure class="cmd">
       <pre><code><span class="p">$</span> boidem deploy ./dist --slug hi
-<span class="o">  14 files · 3 new · 11 already up there</span>
+<span class="o">  14 files · 3 new · 11 kept</span>
 <span class="o">  up →</span> <span class="u">https://p.snirsh.codes/hi/</span></code></pre>
       <figcaption>Illustrative CLI. Point it at a folder, one <code>.html</code> file or one <code>.md</code> file.</figcaption>
     </figure>
@@ -318,30 +318,32 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
     <rect x="228" y="304" width="14" height="34" rx="3" class="k hi"/>
     <path class="k" d="M235 314 H212"/>
     <rect class="k su" x="262" y="190" width="7" height="26" rx="1.5" transform="rotate(-14 265 203)"/>
+    <ellipse class="pool" cx="180" cy="432" rx="120" ry="7"/>
     <path class="k" d="M10 430 H350"/>
+    <g class="lamp"><circle class="glow" cx="180" cy="152" r="26"/><path class="k" d="M168 160 H192 L186 150 H174Z"/></g>
     <rect class="k hi" x="300" y="292" width="20" height="30" rx="2"/>
     <path class="k" d="M310 300 V314"/>
   </svg>
 </section>
 
 <section class="floor wrap" id="up" aria-labelledby="up-h">
-  <h2 id="up-h" class="rise">Three things fit through the hatch.</h2>
-  <p class="lead rise">Hand it a folder, a single HTML file, or a single Markdown file. One command later it lives at <code>p.snirsh.codes/&lt;slug&gt;/</code>.</p>
+  <h2 id="up-h">three things fit through the hatch.</h2>
+  <p class="lead">Hand it a folder, a single HTML file, or a single Markdown file. One command later it lives at <code>p.snirsh.codes/&lt;slug&gt;/</code>.</p>
   <ul class="kinds">
-    <li class="rise"><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path class="f" d="M5 13h14l4 5h20v22H5z"/><path d="M5 13V9h12l3 4"/></g></svg><b>a folder</b><code>boidem deploy ./dist --slug hi <span>→ /hi/</span></code></li>
-    <li class="rise"><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path d="M11 5h18l9 9v29H11z"/><path d="M29 5v9h9"/><path class="f" d="M17 24h14v4H17z"/><path d="M17 33h14"/></g></svg><b>one .html file</b><code>boidem deploy cv.html --slug cv <span>→ /cv/</span></code></li>
-    <li class="rise"><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path d="M11 5h18l9 9v29H11z"/><path d="M29 5v9h9"/><path class="f" d="M16 36V24l4 5 4-5v12"/><path d="M30 24v12M26.5 32.5 30 36l3.5-3.5"/></g></svg><b>one .md file</b><code>boidem deploy notes.md --slug notes <span>→ /notes/</span></code></li>
+    <li><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path class="f" d="M5 13h14l4 5h20v22H5z"/><path d="M5 13V9h12l3 4"/></g></svg><b>a folder</b><code>boidem deploy ./dist --slug hi <span>→ /hi/</span></code></li>
+    <li><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path d="M11 5h18l9 9v29H11z"/><path d="M29 5v9h9"/><path class="f" d="M17 24h14v4H17z"/><path d="M17 33h14"/></g></svg><b>one .html file</b><code>boidem deploy cv.html --slug cv <span>→ /cv/</span></code></li>
+    <li><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path d="M11 5h18l9 9v29H11z"/><path d="M29 5v9h9"/><path class="f" d="M16 36V24l4 5 4-5v12"/><path d="M30 24v12M26.5 32.5 30 36l3.5-3.5"/></g></svg><b>one .md file</b><code>boidem deploy notes.md --slug notes <span>→ /notes/</span></code></li>
   </ul>
   <p class="cap">Commands are illustrative; the shape is real: one verb, one path, one slug.</p>
 </section>
 
 <section class="floor wrap split" id="private" aria-labelledby="private-h">
   <div>
-    <h2 id="private-h" class="rise">Locked until you hand someone the key.</h2>
-    <p class="rise">Everything goes up private. One passkey opens the owner’s view, and there is exactly one passkey: Snir’s.</p>
-    <p class="rise">To show someone a private site, send a view link. The token rides in the path, so it needs no cookie and no login. That is lucky, because inside the sandbox every site runs in, cookies would not survive anyway.</p>
+    <h2 id="private-h">locked until you hand someone the key.</h2>
+    <p>Everything goes up private. One passkey opens the owner’s view, and there is exactly one passkey: Snir’s.</p>
+    <p>To show someone a private site, send a view link. The token rides in the path, so it needs no cookie and no login. That is lucky, because inside the sandbox every site runs in, cookies would not survive anyway.</p>
   </div>
-  <figure class="url rise">
+  <figure class="url">
     <ol aria-label="Parts of a view link">
       <li><span>p.snirsh.codes</span><small>the attic</small></li>
       <li><span>/hi</span><small>the slug</small></li>
@@ -354,23 +356,23 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 </section>
 
 <section class="floor wrap" id="ttl" aria-labelledby="ttl-h">
-  <h2 id="ttl-h" class="rise">Thirty days on the clock. Every visit winds it back.</h2>
-  <p class="lead rise">A site stays up for 30 days after its last visit. If nobody comes by for a month, it goes into storage: archived to R2, not deleted. You can bring it back down later on the same slug.</p>
+  <h2 id="ttl-h">thirty days on the clock. every visit winds it back.</h2>
+  <p class="lead">A site stays up for 30 days after its last visit. If nobody comes by for a month, it goes into storage: archived to R2, not deleted. You can bring it back down later on the same slug.</p>
   <ol class="life" aria-label="The life of a site, in days left">
-    <li class="rise"><b>deploy</b><div class="rib" style="--n:30" role="img" aria-label="30 of 30 days left"><i></i></div><span class="st">30 days left</span></li>
-    <li class="rise"><b>day 23, quiet</b><div class="rib" style="--n:7" role="img" aria-label="7 of 30 days left"><i></i></div><span class="st">7 left</span></li>
-    <li class="rise"><b>someone visits</b><div class="rib" style="--n:30" role="img" aria-label="30 of 30 days left"><i></i></div><span class="st">back to 30</span></li>
-    <li class="rise"><b>a month, nobody</b><div class="rib ghost" style="--n:0" role="img" aria-label="0 days left, archived"><i></i></div><span class="st">archived to R2</span></li>
-    <li class="rise"><b>revive</b><div class="rib" style="--n:30" role="img" aria-label="30 of 30 days left"><i></i></div><span class="st">same slug, 30 again</span></li>
+    <li><b>deploy</b><div class="rib" style="--n:30" role="img" aria-label="30 of 30 days left"><i></i></div><span class="st">30 days left</span></li>
+    <li><b>day 23, quiet</b><div class="rib" style="--n:7" role="img" aria-label="7 of 30 days left"><i></i></div><span class="st">7 left</span></li>
+    <li><b>someone visits</b><div class="rib" style="--n:30" role="img" aria-label="30 of 30 days left"><i></i></div><span class="st">back to 30</span></li>
+    <li><b>a month, nobody</b><div class="rib ghost" style="--n:0" role="img" aria-label="0 days left, archived"><i></i></div><span class="st">archived to R2</span></li>
+    <li><b>revive</b><div class="rib" style="--n:30" role="img" aria-label="30 of 30 days left"><i></i></div><span class="st">same slug, 30 again</span></li>
   </ol>
 </section>
 
 <section class="floor wrap split" id="hash" aria-labelledby="hash-h">
   <div>
-    <h2 id="hash-h" class="rise">It only carries up what changed.</h2>
-    <p class="rise">Every file is named by its sha256. On a redeploy, boidem uploads only the hashes R2 has not seen yet. Deploy the exact same thing twice and nothing moves: it is a no-op.</p>
+    <h2 id="hash-h">it only carries up what changed.</h2>
+    <p>Every file is named by its sha256. On a redeploy, boidem uploads only the hashes R2 has not seen yet. Deploy the exact same thing twice and nothing moves: it is a no-op.</p>
   </div>
-  <div class="rise">
+  <div>
     <table class="hash">
       <caption>Real sha256 digests of tiny illustrative files. One character changed in index.html.</caption>
       <thead><tr><th scope="col">file</th><th scope="col">sha256</th><th scope="col">this deploy</th></tr></thead>
@@ -386,11 +388,11 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 
 <section class="stair" id="how" aria-labelledby="how-h">
   <div class="wrap">
-    <h2 id="how-h" class="rise">How it goes up, and how it comes back down.</h2>
-    <p class="lead rise">Two paths, one bucket. Publishing never streams bytes through a function, and visiting never runs code from the site.</p>
+    <h2 id="how-h">how it goes up, and how it comes back down.</h2>
+    <p class="lead">Two paths, one bucket. Publishing never streams bytes through a function, and visiting never runs code from the site.</p>
     <div class="how">
       <figure class="dgf">
-        <svg class="dg" viewBox="0 0 400 440" role="img" aria-labelledby="dg-t dg-d">
+        <svg class="dg" viewBox="0 0 400 474" role="img" aria-labelledby="dg-t dg-d">
           <title id="dg-t">How boidem publishes and serves a site</title>
           <desc id="dg-d">Publishing: the CLI on your laptop packs and hashes files, asks the /_b function for a ten-minute upload token for one slug, PUTs the files straight to R2 with presigned URLs, then boidem re-hashes them and atomically swaps the pointer slugs/hi.json. Visiting: a visitor requests p.snirsh.codes/hi/, a Vercel route function reads the pointer and streams the blob back from R2 with the sandbox Content-Security-Policy on every response. Private sites answer only on /hi/_v/ followed by a view token.</desc>
           <g data-s="1">
@@ -420,6 +422,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
             <text class="m" x="266" y="230">blobs/</text>
             <rect class="bl n" x="266" y="240" width="24" height="18" rx="2"/><rect class="bl" x="296" y="240" width="24" height="18" rx="2"/><rect class="bl" x="326" y="240" width="24" height="18" rx="2"/>
             <path class="d" pathLength="1" d="M150 84 C214 84 196 236 246 236"/><path class="hd" d="M239 230 L247 236 L239 242"/>
+            <path class="ln" d="M124 210 L202 198"/>
             <text class="c" x="12" y="196">presigned PUT:</text>
             <text class="c" x="12" y="216">bytes go straight</text>
             <text class="c" x="12" y="236">to R2, never</text>
@@ -432,6 +435,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
             <text class="c" x="334" y="150">+ swap</text>
             <text class="m" x="266" y="290">slugs/hi.json</text>
             <path class="hd" d="M278 278 V262 M273 267 L278 261 L283 267"/>
+            <path class="ln" d="M120 280 H258"/>
             <text class="c" x="12" y="284">one atomic write:</text>
             <text class="c" x="12" y="304">old site or new, never half</text>
             <g class="bd"><circle cx="320" cy="114" r="10"/><text x="320" y="118">4</text></g>
@@ -445,7 +449,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
             <text class="c" x="266" y="394">on Vercel</text>
             <path class="d" pathLength="1" d="M150 368 H248"/><path class="hd" d="M241 362 L249 368 L241 374"/>
             <text class="m" x="200" y="360" text-anchor="middle">GET /hi/</text>
-            <g class="bd"><circle cx="164" cy="346" r="10"/><text x="164" y="350">5</text></g>
+            <g class="bd"><circle cx="200" cy="387" r="10"/><text x="200" y="391">5</text></g>
           </g>
           <g data-s="6">
             <path class="d" pathLength="1" d="M310 342 V316"/><path class="hd" d="M304 323 L310 315 L316 323"/>
@@ -453,34 +457,35 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
             <path class="d" pathLength="1" d="M250 406 H152"/><path class="hd" d="M159 400 L151 406 L159 412"/>
             <text class="m" x="200" y="426" text-anchor="middle">CSP: sandbox</text>
             <text class="c" x="342" y="334">stream</text>
-            <g class="bd"><circle cx="200" cy="390" r="10"/><text x="200" y="394">6</text></g>
+            <g class="bd"><circle cx="320" cy="329" r="10"/><text x="320" y="333">6</text></g>
           </g>
           <g data-s="7">
-            <text class="m" x="12" y="328" style="fill:var(--sun)">/hi/_v/‹token›/</text>
-            <path class="hd" d="M124 432 a7 7 0 1 1 0.1 0 M131 432 H143 M139 432 V437" transform="translate(-4 -26)"/>
-            <g class="bd"><circle cx="142" cy="322" r="10"/><text x="142" y="326">7</text></g>
+            <path class="d" pathLength="1" d="M80 430 V448 H320 V434"/><path class="hd" d="M314 441 L320 433 L326 441"/>
+            <circle class="hd" cx="110" cy="462" r="5"/><path class="hd" d="M115 462 H128 M125 462 V467"/>
+            <text class="m" x="206" y="467" text-anchor="middle" style="fill:var(--sun)">GET /hi/_v/‹token›/</text>
+            <g class="bd"><circle cx="80" cy="448" r="10"/><text x="80" y="452">7</text></g>
           </g>
         </svg>
         <figcaption>The diagram builds one step at a time as you read. Every step is drawn when motion is reduced.</figcaption>
       </figure>
       <ol class="steps">
-        <li><h3>Going up</h3></li>
-        <li class="step s1"><b>Pack and hash</b><p>The CLI walks your folder and hashes every file with sha256. That list of hashes is the whole manifest.</p></li>
-        <li class="step s2"><b>Ask for a token</b><p>It asks <code>/_b</code> for an upload token. The token lasts ten minutes and works for one slug only.</p></li>
-        <li class="step s3"><b>Put it straight in R2</b><p>Files go up by presigned <code>PUT</code>, directly into R2. The bytes never pass through a function, and blobs R2 already holds are skipped.</p></li>
-        <li class="step s4"><b>Verify, then swap</b><p>boidem re-hashes what landed, then swaps one pointer, <code>slugs/hi.json</code>, in a single atomic write. Visitors get the old site or the new one, never half of each.</p></li>
-        <li><h3>Coming down</h3></li>
-        <li class="step s5"><b>Someone knocks</b><p>A visitor opens <code>p.snirsh.codes/hi/</code>. A route function on Vercel takes the request and reads the pointer.</p></li>
-        <li class="step s6"><b>Down from the attic</b><p>The route streams the blob back from R2 and stamps the sandbox <code>Content-Security-Policy</code> on every response. Sites get scripts, forms and popups, but never their own origin, so a site can’t read cookies, storage or anything of anyone else’s.</p></li>
-        <li class="step s7"><b>Private? Bring the token</b><p>A private site answers only on <code>/hi/_v/&lt;token&gt;/</code>. No token, no site.</p></li>
+        <li><h3>going up</h3></li>
+        <li class="step s1"><b>pack and hash</b><p>The CLI walks your folder and hashes every file with sha256. That list of hashes is the whole manifest.</p></li>
+        <li class="step s2"><b>ask for a token</b><p>It asks <code>/_b</code> for an upload token. The token lasts ten minutes and works for one slug only.</p></li>
+        <li class="step s3"><b>put it straight in r2</b><p>Files go up by presigned <code>PUT</code>, directly into R2. The bytes never pass through a function, and blobs R2 already holds are skipped.</p></li>
+        <li class="step s4"><b>verify, then swap</b><p>boidem re-hashes what landed, then swaps one pointer, <code>slugs/hi.json</code>, in a single atomic write. Visitors get the old site or the new one, never half of each.</p></li>
+        <li><h3>coming down</h3></li>
+        <li class="step s5"><b>someone knocks</b><p>A visitor opens <code>p.snirsh.codes/hi/</code>. A route function on Vercel takes the request and reads the pointer.</p></li>
+        <li class="step s6"><b>down from the attic</b><p>The route streams the blob back from R2 and stamps the sandbox <code>Content-Security-Policy</code> on every response. Sites get scripts, forms and popups, but never their own origin, so a site can’t read cookies, storage or anything of anyone else’s.</p></li>
+        <li class="step s7"><b>private? bring the token</b><p>A private site answers only on <code>/hi/_v/&lt;token&gt;/</code>. No token, no site.</p></li>
       </ol>
     </div>
   </div>
 </section>
 
 <section class="floor wrap" id="nope" aria-labelledby="nope-h">
-  <h2 id="nope-h" class="rise">The nope list.</h2>
-  <p class="rise">Things boidem will not grow, on purpose.</p>
+  <h2 id="nope-h">the nope list.</h2>
+  <p>Things boidem will not grow, on purpose.</p>
   <ul class="nope">
     <li><span>a dashboard</span></li>
     <li><span>a gallery of sites</span></li>
@@ -488,7 +493,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
     <li><span>comments</span></li>
     <li><span>a backend for your site</span></li>
   </ul>
-  <p class="coda rise">It is an attic. Things go up, things come down, and nobody is keeping score.</p>
+  <p class="coda">It is an attic. Things go up, things come down, and nobody is keeping score.</p>
 </section>
 </main>
 
@@ -510,7 +515,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
   }
   if(!d.classList.contains('io')||!('IntersectionObserver' in window))return;
   var seen=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');seen.unobserve(e.target)}})},{rootMargin:'0px 0px -10% 0px'});
-  q('.rise,.floor,.life,.nope li').forEach(function(el){seen.observe(el)});
+  q('.floor,.life,.nope li').forEach(function(el){seen.observe(el)});
   var steps=q('.step'),groups=q('.dg [data-s]'),above=steps.map(function(){return false});
   var line=matchMedia('(max-width:760px)').matches?'-30%':'-48%';
   var paint=function(){
