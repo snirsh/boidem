@@ -43,10 +43,19 @@ a:hover { text-decoration-color: var(--amber); }
   height: max(26rem, calc(100svh - var(--strip)));
   margin: 0;
   overflow: hidden;
+  container-type: size;
   background: radial-gradient(120% 90% at 50% 62%, #2a190d 0%, #140d08 46%, var(--wall) 80%);
   outline: none;
 }
-.scene:focus-visible { box-shadow: inset 0 0 0 2px var(--amber); }
+.scene::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 2px var(--amber);
+  opacity: 0;
+}
+.scene:focus-visible::after { opacity: 1; }
 .scene canvas {
   position: absolute;
   inset: 0;
@@ -64,7 +73,15 @@ a:hover { text-decoration-color: var(--amber); }
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 58%;
+  object-position: 50% 45%;
+}
+/* Wider than the still: show all of it and feather the sides into the room. */
+@container (min-aspect-ratio: 8 / 5) {
+  .scene img {
+    object-fit: contain;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+    mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
+  }
 }
 .still-note {
   position: absolute;
@@ -136,8 +153,7 @@ kbd {
   font: 600 0.75rem/1.4 var(--sans);
   color: var(--ink);
   text-align: center;
-  border: 1px solid rgba(241, 230, 211, 0.28);
-  border-bottom-width: 2px;
+  border: 1px solid rgba(241, 230, 211, 0.3);
   border-radius: 3px;
   background: rgba(0, 0, 0, 0.22);
 }

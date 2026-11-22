@@ -415,8 +415,8 @@
   function frameState(w, h) {
     var aspect = w / h;
     var tv = Math.tan(FOV / 2);
-    var dist = Math.max(2.0 / tv, 1.66 / (tv * aspect));
-    var target = [0, aspect < 1 ? 1.32 : 1.28, 0];
+    var dist = Math.max(2.12 / tv, 1.66 / (tv * aspect));
+    var target = [0, 1.36, 0];
     var cp = Math.cos(sim.pitch);
     var cam = [target[0] + dist * Math.sin(sim.yaw) * cp, target[1] + dist * Math.sin(sim.pitch), target[2] + dist * Math.cos(sim.yaw) * cp];
     var fwd = norm(sub(target, cam));
@@ -1178,14 +1178,20 @@
     syncDom();
     lastT = 0;
     if (!visible || !onscreen) return;
-    if (anim) { lastT = now; rafId = requestAnimationFrame(frame); return; }
-    if (clockRunning()) timerId = setTimeout(tick, 250);
+    // A phase change inside step() may already have queued the next frame.
+    if (anim || rafId) {
+      lastT = now;
+      if (!rafId) rafId = requestAnimationFrame(frame);
+      return;
+    }
+    if (clockRunning() && !timerId) timerId = setTimeout(tick, 250);
   }
 
   function tick() {
     timerId = 0;
     if (!visible || !onscreen) return;
     step(0.25);
+    if (rafId) return;
     if (animating()) { wake(); return; }
     sizeCanvas(1);
     render();
