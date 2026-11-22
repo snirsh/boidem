@@ -168,7 +168,9 @@ async function propose({ deps, store, now, slug, deviceId, body }: Ctx): Promise
   const { deployId } = manifest;
 
   const current = await readSlug(store, slug);
-  if (current?.record.current === deployId) return appJson(200, { deployId, url: siteUrl(slug), unchanged: true });
+  if (current?.record.current === deployId && hasSettings(current.record, { visibility, listed })) {
+    return appJson(200, { deployId, url: siteUrl(slug), unchanged: true });
+  }
   guardReplace(current?.record ?? null, replace);
   const day = await readCounters(store, dayStatsKey(now));
   if ((day.deploys ?? 0) >= DAILY_DEPLOY_LIMIT) fail(429, 'daily deploy limit reached');
@@ -261,7 +263,7 @@ function guardReplace(record: SlugRecord | null, replace: Replace | null): void 
 async function swapPointer(store: ObjectStore, slug: string, deployId: string, ticket: Ticket, nowIso: string): Promise<void> {
   for (let attempt = 0; attempt < POINTER_ATTEMPTS; attempt++) {
     const current = await readSlug(store, slug);
-    if (current?.record.current === deployId) return;
+    if (current?.record.current === deployId && hasSettings(current.record, ticket)) return;
     guardReplace(current?.record ?? null, ticket.replace);
     const previous = current ? [current.record.current, ...current.record.previous] : [];
     const record: SlugRecord = {
@@ -276,6 +278,11 @@ async function swapPointer(store: ObjectStore, slug: string, deployId: string, t
     if ((await store.putJson(slugKey(slug), JSON.stringify(record), condition)) !== 'precondition-failed') return;
   }
   fail(409, 'slug changed during the deploy; propose again');
+}
+
+// Whether the record already has every setting the deploy asks for. Same bytes with a new setting is still a deploy.
+function hasSettings(record: SlugRecord, wanted: { visibility: Visibility | null; listed?: boolean | null }): boolean {
+  return (wanted.visibility ?? record.visibility) === record.visibility && (wanted.listed ?? record.listed) === record.listed;
 }
 
 async function readSlug(store: ObjectStore, slug: string): Promise<{ record: SlugRecord; etag: string } | null> {

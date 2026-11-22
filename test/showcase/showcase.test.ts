@@ -193,6 +193,18 @@ describe('finalize keeps the showcase current', () => {
     expect(listed()).toBe(false);
   });
 
+  it('applies a new setting to an unchanged redeploy instead of calling it unchanged', async () => {
+    const { store, deps, index } = await setup();
+    const files = { 'index.html': html('Same') };
+    const first = await deploy(deps, 'x', files, { visibility: 'public' });
+    const unlisted = await deploy(deps, 'x', files, { replace: first.deployId, listed: false });
+    expect(unlisted.deployId).toBe(first.deployId);
+    expect(read(store, 'slugs/x.json')).toMatchObject({ current: first.deployId, previous: [], listed: false, visibility: 'public' });
+    expect(index().sites.map((s) => s.slug)).not.toContain('x');
+    await deploy(deps, 'x', files, { replace: first.deployId, visibility: 'private', listed: true });
+    expect(read(store, 'slugs/x.json')).toMatchObject({ current: first.deployId, previous: [], listed: true, visibility: 'private' });
+  });
+
   it('rejects a listed value that is not a boolean', async () => {
     const { deps } = await setup();
     const auth = mintToken(deriveDeviceKey(master, 'laptop'), { deviceId: 'laptop', slug: 'x', action: 'deploy' }, { now: NOW });
