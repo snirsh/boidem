@@ -5,6 +5,7 @@ import { memorySource } from '../../src/storage/memory.js';
 import { createSiteStore, type ObjectSource } from '../../src/storage/store.js';
 import { pick, recording, sha256, site, SITE_SECURITY } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
+import { expectOwnPage } from './own-page.js';
 
 const HTML = 'text/html; charset=utf-8';
 const CSS_TYPE = 'text/css; charset=utf-8';
@@ -29,7 +30,7 @@ const objects = {
   ...site('p', { 'index.html': { body: OTHER_SITE, contentType: HTML } }, 'private'),
   ...site(LONGEST_SLUG, { 'index.html': { body: INDEX, contentType: HTML } }),
 };
-const sDeployment = `deployments/${(JSON.parse(objects['slugs/s.json'] ?? '') as { current: string }).current}.json`;
+const sDeployment = `deployments/${(JSON.parse(String(objects['slugs/s.json'])) as { current: string }).current}.json`;
 
 function serve(source: ObjectSource = memorySource(objects)) {
   const recorded = recording(source);
@@ -82,7 +83,7 @@ describe('serving files', () => {
   it('does not treat a directory without a trailing slash as its index', async () => {
     const res = await serve().request('/s/dir');
     expect(res.status).toBe(404);
-    expect(await res.text()).toBe('Not found\n');
+    expectOwnPage(await res.text());
   });
 
   it('ignores the query string', async () => {
@@ -92,7 +93,7 @@ describe('serving files', () => {
   it('answers the root with 404', async () => {
     const res = await serve().request('/');
     expect(res.status).toBe(404);
-    expect(await res.text()).toBe('Not found\n');
+    expectOwnPage(await res.text());
   });
 
   it.each(['/s', '/missing'])('redirects %s to its slash form before reading storage', async (path) => {
@@ -221,7 +222,7 @@ describe('slugs', () => {
     const { request, keys } = serve();
     const res = await request(`/${slug}/`);
     expect(res.status).toBe(404);
-    expect(await res.text()).toBe('Not found\n');
+    expectOwnPage(await res.text());
     expect(keys).toStrictEqual([]);
   });
 
@@ -274,16 +275,17 @@ describe('errors', () => {
     const res = await serve(failingAt(prefix)).request('/s/');
     const body = await res.text();
     expect(res.status).toBe(500);
-    expect(body).toBe('Internal error\n');
+    expectOwnPage(body);
+    expect(body).not.toContain(ERROR_SECRET);
     expect(res.headers.get('cache-control')).toBe('no-store');
     expect(JSON.stringify([...res.headers])).not.toContain(ERROR_SECRET);
     expect(errors).toHaveBeenCalledTimes(1);
   });
 
   const badRecord = JSON.stringify({ current: 'x', previous: [], visibility: 'public', createdAt: '', lastSeen: '' });
-  const negativeSize = (objects[sDeployment] ?? '').replace(/"size":\d+/, '"size":-1');
+  const negativeSize = String(objects[sDeployment]).replace(/"size":\d+/, '"size":-1');
   const arrayFiles = JSON.stringify({ files: [], kind: 'site', renderer: null, createdAt: '', deviceId: '' });
-  const broken: [string, Record<string, string>][] = [
+  const broken: [string, typeof objects][] = [
     ['slug JSON that does not parse', { ...objects, 'slugs/s.json': '{"current":' }],
     ['a slug record with a non-hex deployment', { ...objects, 'slugs/s.json': badRecord }],
     ['a manifest with a negative size', { ...objects, [sDeployment]: negativeSize }],
@@ -295,7 +297,7 @@ describe('errors', () => {
   it.each(broken)('%s gives 500', async (_, fixture) => {
     const res = await serve(memorySource(fixture)).request('/s/');
     expect(res.status).toBe(500);
-    expect(await res.text()).toBe('Internal error\n');
+    expectOwnPage(await res.text());
   });
 
   it('gives 500 and cancels the body when the blob size disagrees with the manifest', async () => {

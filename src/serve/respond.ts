@@ -1,3 +1,5 @@
+import { OWN_PAGES, PAGE_STYLE_SRC, TEXT_HTML } from './page.js';
+
 export type CachePolicy = 'public' | 'private' | 'none';
 
 const CACHE_CONTROL: Record<CachePolicy, string> = {
@@ -15,7 +17,10 @@ export const APP_SECURITY = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };
-export const TEXT_PLAIN = { 'content-type': 'text/plain; charset=utf-8' };
+const APP_PAGE_SECURITY = {
+  ...APP_SECURITY,
+  'content-security-policy': `default-src 'none'; style-src ${PAGE_STYLE_SRC}; frame-ancestors 'none'`,
+};
 
 const responder =
   (security: Record<string, string>) =>
@@ -27,5 +32,6 @@ const responder =
   };
 
 export const siteResponse = responder(SITE_SECURITY);
-const appResponse = responder(APP_SECURITY);
-export const appNotFound = (): Response => appResponse(404, 'none', TEXT_PLAIN, 'Not found\n');
+const appPage = responder(APP_PAGE_SECURITY);
+export const appNotFound = (request: Request): Response =>
+  appPage(404, 'none', TEXT_HTML, request.method === 'HEAD' ? null : OWN_PAGES[404]);

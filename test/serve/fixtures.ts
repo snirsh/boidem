@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import type { ObjectSource } from '../../src/storage/store.js';
 
-export type FixtureFile = { body: string; contentType: string };
+export type FixtureFile = { body: string | Uint8Array<ArrayBuffer>; contentType: string };
 
-export const sha256 = (data: string): string => createHash('sha256').update(data).digest('hex');
+export const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
 export const SITE_SECURITY = {
   'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals',
@@ -25,7 +25,7 @@ export function site(
   slug: string,
   files: Record<string, FixtureFile>,
   visibility: 'public' | 'private' = 'public',
-): Record<string, string> {
+): Record<string, string | Uint8Array<ArrayBuffer>> {
   const entries = Object.entries(files).map(([path, f]) => [
     path,
     { sha256: sha256(f.body), contentType: f.contentType, size: Buffer.byteLength(f.body) },
