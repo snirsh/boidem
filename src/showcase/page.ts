@@ -7,7 +7,7 @@ export type HomeState = { kind: 'sites'; sites: ShowcaseSite[] } | { kind: 'unav
 
 // The attic palette and type of examples/hi. No web fonts: the page CSP allows no font source.
 const STYLE = [
-  ':root{color-scheme:light dark;--plaster:#eef0ea;--plaster-hi:#f8f9f5;--plaster-lo:#dfe4dc;--ink:#14222c;--ink-2:#3b4b56;--sun:#f0b429;--kraft:#d9c7a3;--box-ink:#14222c;',
+  ':root{color-scheme:light dark;--plaster:#eef0ea;--plaster-hi:#f8f9f5;--plaster-lo:#dfe4dc;--ink:#14222c;--ink-2:#3b4b56;--sun:#f0b429;--kraft:#d9c7a3;--box-ink:#14222c;--label:#f8f9f5;',
   '--display:Futura,"Futura PT","Century Gothic","Avenir Next",Avenir,"Trebuchet MS",sans-serif;--body:"Avenir Next",Avenir,"Segoe UI","Noto Sans",system-ui,sans-serif;',
   '--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;--gut:clamp(20px,5vw,56px)}',
   '@media (prefers-color-scheme:dark){:root{--plaster:#0f1a21;--plaster-hi:#1a2932;--plaster-lo:#0a1217;--ink:#e9ece5;--ink-2:#a9b7bd;--sun:#f4bd3c;--kraft:#b39d70}}',
@@ -18,10 +18,10 @@ const STYLE = [
   'a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.2em}',
   ':focus-visible{outline:3px solid var(--sun);outline-offset:3px;border-radius:2px}',
   '.wrap{width:100%;max-width:1180px;margin:0 auto;padding:0 var(--gut)}',
-  'header{padding:28px 0 0}',
+  'header.wrap{padding-top:28px}',
   '.brand{display:inline-flex;align-items:center;gap:10px;min-height:44px;font:700 1.375rem/1 var(--display);letter-spacing:-.01em}',
   '.brand svg{width:30px;height:30px;flex:none}',
-  'main{flex:1;padding:clamp(40px,8vw,96px) 0 clamp(56px,9vw,120px)}',
+  'main.wrap{flex:1;padding-top:clamp(40px,8vw,96px);padding-bottom:clamp(56px,9vw,120px)}',
   'h1{margin:0;max-width:13ch;font:700 clamp(2.625rem,7.4vw,5rem)/.98 var(--display);letter-spacing:-.03em;text-wrap:balance}',
   '.lede{margin:24px 0 0;max-width:44ch;font-size:clamp(1.0625rem,1.7vw,1.25rem);line-height:1.5;color:var(--ink-2);text-wrap:pretty}',
   '.shelf{list-style:none;margin:clamp(48px,7vw,88px) 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,20rem),1fr));gap:clamp(40px,5vw,56px) clamp(24px,3vw,40px)}',
@@ -39,7 +39,7 @@ const STYLE = [
   '.desc{margin:8px 0 0;max-width:60ch;color:var(--ink-2);text-wrap:pretty;overflow-wrap:anywhere}',
   '.path{margin:12px 0 0;font:.875rem/1.4 var(--mono);color:var(--ink-2)}',
   // Fallback art: a kraft box on a shelf, labelled with the slug, like the boxes in the hi page's attic.
-  '.art{position:absolute;inset:0;background:var(--plaster-hi)}',
+  '.art{background:var(--plaster-hi)}',
   '.art::after{content:"";position:absolute;left:10%;right:10%;bottom:16%;height:2px;background:var(--ink)}',
   '.box{position:absolute;bottom:calc(16% + 2px);border:2px solid var(--ink);background:var(--kraft)}',
   '.box.main{left:50%;width:min(56%,16rem);height:52%;transform:translateX(-50%);display:flex;align-items:center;justify-content:center}',
@@ -48,9 +48,9 @@ const STYLE = [
   '.v1 .box.main{background:var(--sun)}',
   '.v1 .box.side{left:auto;right:calc(50% + min(28%,8rem) - 2px)}',
   '.v2 .box.side{height:34%;width:18%}',
-  '.label{max-width:84%;padding:.15em .55em;border:2px solid var(--box-ink);background:var(--plaster-hi);color:var(--box-ink);font:700 clamp(1rem,2.4vw,1.375rem)/1.15 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
+  '.label{max-width:84%;padding:.15em .55em;border:2px solid var(--box-ink);background:var(--label);color:var(--box-ink);font:700 clamp(1rem,2.4vw,1.375rem)/1.15 var(--display);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}',
   '.note{margin:clamp(40px,6vw,64px) 0 0;max-width:44ch;font-size:1.0625rem;color:var(--ink-2)}',
-  'footer{padding:0 0 28px;font-size:.875rem;color:var(--ink-2)}',
+  'footer.wrap{padding-bottom:20px;font-size:.875rem;color:var(--ink-2)}',
   'footer a{display:inline-block;padding:12px 0}',
   '@media (prefers-reduced-motion:reduce){.shot{transition:none}.site:hover .shot,.site:focus-within .shot{transform:none}}',
 ].join('');
@@ -99,7 +99,7 @@ const imageSrc = (site: ShowcaseSite): string | null => (site.image === null ? n
 
 function card(site: ShowcaseSite, eager: boolean): string {
   const href = `/${site.slug}/`;
-  const name = site.title ?? site.slug;
+  const name = (site.title && withoutBrand(site.title)) ?? site.slug;
   const src = imageSrc(site);
   const loading = eager ? 'fetchpriority="high"' : 'loading="lazy"';
   const shot =
@@ -109,6 +109,9 @@ function card(site: ShowcaseSite, eager: boolean): string {
   const description = site.description === null ? '' : `<p class="desc">${escape(site.description)}</p>`;
   return `<li class="site"><h2><a href="${escape(href)}">${escape(name)}</a></h2>${description}<p class="path">${escape(href)}</p>${shot}</li>`;
 }
+
+// Every site lives on boidem, so a trailing "· boidem" in its title says nothing here.
+const withoutBrand = (title: string): string | null => title.replace(/\s+[·|—–-]\s*boidem$/i, '').trim() || null;
 
 // A stable pick of one of three box arrangements, so neighbouring fallbacks differ.
 function variant(slug: string): number {
