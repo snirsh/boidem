@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { APP_SECURITY, pick } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
 import { listen, SANDBOX_NO_STORE, security } from './http.js';
+import { expectAppPageCsp, expectOwnPage, HTML_TYPE } from './own-page.js';
 
 const METHODS = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
 type WebHandlers = Record<(typeof METHODS)[number], (request: Request) => Response | Promise<Response>>;
@@ -24,14 +25,18 @@ describe('api/serve', () => {
     const res = await send(path);
     expect(res.status).toBe(404);
     expect(security(res.headers)).toStrictEqual(SANDBOX_NO_STORE);
-    expect(res.body).toBe('Not found\n');
+    expect(res.headers['content-type']).toBe(HTML_TYPE);
+    expectOwnPage(res.body);
   });
 
   it.each(METHODS)('answers %s with the sandbox headers', async (method) => {
     const res = await send('/s/', method);
     expect(res.status).toBe(method === 'GET' || method === 'HEAD' ? 404 : 405);
     expect(security(res.headers)).toStrictEqual(SANDBOX_NO_STORE);
-    if (method !== 'GET' && method !== 'HEAD') expect(res.headers.allow).toBe('GET, HEAD');
+    if (method === 'HEAD') return;
+    expect(res.headers['content-type']).toBe(HTML_TYPE);
+    expectOwnPage(res.body);
+    if (method !== 'GET') expect(res.headers.allow).toBe('GET, HEAD');
   });
 
   it('sends no body for HEAD', async () => {
@@ -56,6 +61,11 @@ describe('api/reserved', () => {
   it.each(METHODS)('answers %s /_b/anything with a 404 carrying the app headers', async (method) => {
     const res = await reserved[method](new Request('https://p.example/_b/anything', { method }));
     expect(res.status).toBe(404);
-    expect(pick(res.headers, Object.keys(APP_SECURITY))).toStrictEqual(APP_SECURITY);
+    const { 'content-security-policy': _, ...rest } = APP_SECURITY;
+    expect(pick(res.headers, Object.keys(rest))).toStrictEqual(rest);
+    if (method === 'HEAD') return;
+    const html = await res.text();
+    expectOwnPage(html);
+    expectAppPageCsp(res.headers.get('content-security-policy'), html);
   });
 });
