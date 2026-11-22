@@ -18,9 +18,11 @@ const RESERVED = new Set(['_b', 'api', 'admin', 'login', 'static', 'favicon.ico'
 const UNSAFE_SEGMENT = /[/\\\x00-\x1f\x7f]|%(2e|2f|5c|00)/i;
 const NOT_FOUND = { kind: 'not-found' } as const;
 
+export const isSiteSlug = (slug: string): boolean => SLUG.test(slug) && !RESERVED.has(slug);
+
 export function parseSitePath(pathname: string): SitePath {
   const [lead, slug, ...rest] = pathname.split('/');
-  if (lead !== '' || slug === undefined || !SLUG.test(slug) || RESERVED.has(slug)) return NOT_FOUND;
+  if (lead !== '' || slug === undefined || !isSiteSlug(slug)) return NOT_FOUND;
   if (rest.length === 0) return { kind: 'redirect', location: `/${slug}/` };
   const segments: string[] = [];
   for (const raw of rest.at(-1) === '' ? [...rest.slice(0, -1), 'index.html'] : rest) {
