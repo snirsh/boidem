@@ -20,6 +20,8 @@ export type SlugRecord = {
   current: string;
   previous: string[];
   visibility: 'public' | 'private';
+  // Off the home page while still public. Records written before this field existed are listed.
+  listed: boolean;
   createdAt: string;
   lastSeen: string;
 };
@@ -83,12 +85,14 @@ export function parseSlugRecord(v: unknown): SlugRecord {
     !Array.isArray(v.previous) ||
     !v.previous.every(isHex64) ||
     (v.visibility !== 'public' && v.visibility !== 'private') ||
+    (v.listed !== undefined && typeof v.listed !== 'boolean') ||
     typeof v.createdAt !== 'string' ||
     typeof v.lastSeen !== 'string'
   ) {
     throw new Error('malformed slug record');
   }
-  return { current: v.current, previous: v.previous, visibility: v.visibility, createdAt: v.createdAt, lastSeen: v.lastSeen };
+  const { current, previous, visibility, listed = true, createdAt, lastSeen } = v;
+  return { current, previous, visibility, listed, createdAt, lastSeen };
 }
 
 export function parseManifest(v: unknown): Manifest {
