@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { getTransformedRoutes } from '@vercel/routing-utils';
 import { describe, expect, it } from 'vitest';
 import { APP_SECURITY } from '../../src/serve/respond.js';
 
@@ -14,6 +15,16 @@ const config = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')) as {
   headers: unknown;
   rewrites: unknown;
 };
+
+// Vercel compiles vercel.json with @vercel/routing-utils and applies the resulting routes in order, first match wins.
+function destination(path: string): string | undefined {
+  const { routes, error } = getTransformedRoutes(config as Parameters<typeof getTransformedRoutes>[0]);
+  if (error || !routes) throw new Error(error?.message ?? 'vercel.json produced no routes');
+  for (const route of routes) {
+    if ('src' in route && route.src !== undefined && route.dest !== undefined && new RegExp(route.src).test(path)) return route.dest.split('?', 1)[0];
+  }
+  return undefined;
+}
 
 describe('vercel.json', () => {
   it('uses no framework preset', () => {
@@ -69,5 +80,27 @@ describe('vercel.json', () => {
       { source: '/:slug', destination: '/api/serve' },
       { source: '/:slug/:path*', destination: '/api/serve' },
     ]);
+  });
+
+  it.each([
+    ['/', '/api/serve'],
+    ['/s', '/api/serve'],
+    ['/s/', '/api/serve'],
+    ['/s/index.html', '/api/serve'],
+    ['/s/a/b', '/api/serve'],
+    ['/s/a/', '/api/serve'],
+    ['/s/a/b/', '/api/serve'],
+    ['/_b', '/api/reserved'],
+    ['/_b/', '/api/reserved'],
+    ['/_b/x', '/api/reserved'],
+    ['/_b/x/y', '/api/reserved'],
+    ['/_b/x/', '/api/reserved'],
+    ['/_b/api/', '/api/reserved'],
+    ['/_b/api/x/', '/api/reserved'],
+    ['/_b/api', '/api/deploy'],
+    ['/_b/api/x', '/api/deploy'],
+    ['/_b/api/x/y', '/api/deploy'],
+  ])('routes %s to %s', (path, expected) => {
+    expect(destination(path)).toBe(expected);
   });
 });
