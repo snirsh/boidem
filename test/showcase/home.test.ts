@@ -116,13 +116,19 @@ describe('GET /', () => {
   });
 
   it('shows a calm empty state with no list when nothing is public', async () => {
-    for (const store of [memoryStore(), memoryStore(site('secret', { 'index.html': page('') }, 'private')), null]) {
+    for (const store of [memoryStore(), memoryStore(site('secret', { 'index.html': page('') }, 'private'))]) {
       const { status, html } = await get(store);
       expect(status).toBe(200);
       expect(html).toContain('<p class="note">Nothing is up here yet.</p>');
       expect(html).toContain('<p class="lede">When Snir puts a site up with boidem, it shows up here.</p>');
       expect(html).not.toContain('<ul');
     }
+  });
+
+  it('says it is unavailable, not empty, when storage is not configured', async () => {
+    const { status, headers, html } = await get(null);
+    expect([status, headers.get('cache-control')]).toStrictEqual([200, 'no-store']);
+    expect(html).toContain('<p class="note">The attic ladder is stuck. Try again in a minute.</p>');
   });
 
   it('shows a calm note, not a 500, when storage is down, and does not let the CDN keep it', async () => {

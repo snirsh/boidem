@@ -2,7 +2,7 @@ import { text } from 'node:stream/consumers';
 import { errorLabel } from '../log.js';
 import { mapLimit } from '../map-limit.js';
 import { isSiteSlug } from '../serve/site.js';
-import { type ManifestFile, type ObjectStore, parseManifest, parseSlugRecord, type SlugRecord } from '../storage/store.js';
+import { type ManifestFile, type ObjectStore, type StoredObject, parseManifest, parseSlugRecord, type SlugRecord } from '../storage/store.js';
 import { DESCRIPTION_MAX, imageUrl, MAX_HEAD_BYTES, parseHead, pickImage, TITLE_MAX } from './card.js';
 
 // A card is derived from one deployment as served under one slug (og:image may name the slug), so it is keyed by both
@@ -19,6 +19,10 @@ export const REBUILD_MS = 60 * 60_000;
 export const MAX_SITES = 500;
 const INDEX_ATTEMPTS = 4;
 const REBUILD_ATTEMPTS = 3;
+// Far above anything boidem writes (a full index is about 200 KiB), so only a corrupt object hits them.
+const MAX_INDEX_BYTES = 1024 * 1024;
+const MAX_RECORD_BYTES = 64 * 1024;
+const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
 const CONCURRENCY = 8;
 // Forces the next home read to rebuild. Safe to write unconditionally: the index holds nothing the slugs can't rebuild.
 const STALE_INDEX = '{"v":1,"stale":true}';
@@ -112,17 +116,15 @@ async function readOrRebuild(store: ObjectStore, now: number): Promise<Showcase>
     const index = await readIndex(store);
     if (index.kind === 'ok' && now - Date.parse(index.showcase.builtAt) < REBUILD_MS) return index.showcase;
     const showcase = await buildShowcase(store, now);
-    let written;
-    try {
-      written = await store.putJson(INDEX_KEY, indexJson(showcase), index.kind === 'missing' ? { ifNoneMatch: '*' } : { ifMatch: index.etag });
-    } catch (err) {
-      // Storage failed, but no writer was seen to win: the snapshot is as current as a fresh read.
-      console.error(`showcase: writing the index: ${errorLabel(err)}`);
-      return showcase;
-    }
-    // A 412 means a finalize wrote after our read, so our snapshot may show a site that has since gone private.
-    // Never serve it; read again.
-    if (written !== 'precondition-failed') return showcase;
+    // Only a confirmed conditional write proves no finalize changed a site since our reads. A 412, or a failure that
+    // may or may not have landed, means the snapshot could show a site that has since gone private: read again.
+    const written = await store
+      .putJson(INDEX_KEY, indexJson(showcase), index.kind === 'missing' ? { ifNoneMatch: '*' } : { ifMatch: index.etag })
+      .catch((err: unknown) => {
+        console.error(`showcase: writing the index: ${errorLabel(err)}`);
+        return 'unconfirmed' as const;
+      });
+    if (written !== 'precondition-failed' && written !== 'unconfirmed') return showcase;
   }
   throw new Error('the showcase index kept changing during rebuilds');
 }
@@ -131,7 +133,7 @@ async function readIndex(store: ObjectStore): Promise<IndexState> {
   const object = await store.get(INDEX_KEY);
   if (!object) return { kind: 'missing' };
   try {
-    const showcase = parseIndex(JSON.parse(await text(object.body)));
+    const showcase = parseIndex(await readJson(object, MAX_INDEX_BYTES));
     return showcase ? { kind: 'ok', etag: object.etag, showcase } : { kind: 'unusable', etag: object.etag };
   } catch (err) {
     console.error(`showcase: unreadable index: ${errorLabel(err)}`);
@@ -139,9 +141,17 @@ async function readIndex(store: ObjectStore): Promise<IndexState> {
   }
 }
 
+async function readJson(object: StoredObject, maxBytes: number): Promise<unknown> {
+  if (object.size > maxBytes) {
+    await object.body.cancel();
+    throw new Error(`stored object of ${object.size} bytes is over the ${maxBytes}-byte limit`);
+  }
+  return JSON.parse(await text(object.body));
+}
+
 async function readRecord(store: ObjectStore, slug: string): Promise<SlugRecord | null> {
   const object = await store.get(`slugs/${slug}.json`);
-  return object && parseSlugRecord(JSON.parse(await text(object.body)));
+  return object && parseSlugRecord(await readJson(object, MAX_RECORD_BYTES));
 }
 
 // The single rule for who is on the home page.
@@ -153,10 +163,10 @@ async function entryFor(store: ObjectStore, slug: string, record: SlugRecord): P
 // The stored card, or one backfilled from the deployment's own blobs for deployments older than cards.
 async function cardFor(store: ObjectStore, slug: string, deployId: string): Promise<Card> {
   const stored = await store.get(cardKey(slug, deployId));
-  if (stored) return parseCard(JSON.parse(await text(stored.body)), slug);
+  if (stored) return parseCard(await readJson(stored, MAX_RECORD_BYTES), slug);
   const object = await store.get(`deployments/${deployId}.json`);
   if (!object) throw new Error(`deployment ${deployId} is missing`);
-  const manifest = parseManifest(JSON.parse(await text(object.body)));
+  const manifest = parseManifest(await readJson(object, MAX_MANIFEST_BYTES));
   return writeCard(store, slug, deployId, manifest.files, manifest.createdAt);
 }
 

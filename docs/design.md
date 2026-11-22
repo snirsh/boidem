@@ -156,7 +156,8 @@ is republished.
 - The read side rebuilds when the index is missing, stale, malformed, or more than an hour old:
   `LIST slugs/`, read each record and card, then `PUT If-Match` (or `If-None-Match: *`) against the
   ETag it read first. A 412 means a finalize wrote after the rebuild started, so its snapshot may
-  show a site that has since gone private: it is never served. The rebuild reads again, up to 3
+  show a site that has since gone private: it is never served. A write that fails without an
+  answer is treated the same way, since it may have landed or lost. The rebuild reads again, up to 3
   times, then falls back to the last good copy in memory or the calm note. Every finalize writes
   the index after its pointer swap, so no order of these steps can leave a private or unlisted
   site in the stored index. What remains is caching: a change reaches visitors within the 30 s
@@ -165,7 +166,9 @@ is republished.
   `refreshShowcase`).
 - Failures never fail a deploy: card and index work after the swap is logged and skipped, and
   the read side repairs it. A broken index is rebuilt; if storage is down the page shows a calm
-  note (200, `no-store`) or the last good copy in memory, never a 500.
+  note (200, `no-store`) or the last good copy in memory, never a 500. A deployment with no R2
+  config shows the same note, not an empty attic. Stored JSON is size-checked before it is read
+  (index 1 MiB, records and cards 64 KiB, manifests 8 MiB).
 
 **Headers.** The page never inlines or executes site content: every text field and attribute is
 HTML-escaped, and images are only `<img src="/<slug>/<path>">`, served by the site handler with
