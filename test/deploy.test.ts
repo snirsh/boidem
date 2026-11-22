@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { deriveDeviceKey, mintToken, seal } from '../src/auth/token.js';
 import { type DeployDeps, deployDepsFromEnv, handleDeployRequest, MAX_BODY_BYTES } from '../src/deploy.js';
 import { handleSiteRequest } from '../src/serve/site.js';
@@ -461,5 +461,33 @@ describe('finalize', () => {
     await store.putJson(DAY_KEY, JSON.stringify({ deploys: 200, bytesAdded: 0 }));
     expect((await finalizeWith(deps, ticket)).status).toBe(429);
     expect(store.read('slugs/s.json')).toBeUndefined();
+  });
+});
+
+describe('deploy API internal errors', () => {
+  const files = { 'index.html': INDEX };
+  async function logged(deps: DeployDeps, body: unknown): Promise<string[]> {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await call(deps, PROPOSE, body)).json).toStrictEqual({ error: 'internal error' });
+      return spy.mock.calls.map((args) => args.join(' '));
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('logs the failing step, error name, and message of a plain Error', async () => {
+    const { deps } = setup();
+    const broken = { ...deps.store, get: async () => Promise.reject(new Error('R2 GET response has no body or Content-Length')) };
+    expect(await logged({ ...deps, store: broken }, proposal('s', files))).toStrictEqual([
+      'deploy api: authorize: Error: R2 GET response has no body or Content-Length',
+    ]);
+    const { deps: malformed } = setup({ [DAY_KEY]: '{"deploys":"many"}' });
+    expect(await logged(malformed, proposal('s', files))).toStrictEqual(['deploy api: propose: Error: malformed stats/2026-11-22.json']);
+  });
+
+  it('never logs a SyntaxError message, which can quote stored bytes', async () => {
+    const { deps } = setup({ 'slugs/s.json': '{"current": "sk-secret-value' });
+    expect(await logged(deps, proposal('s', files))).toStrictEqual(['deploy api: propose: SyntaxError']);
   });
 });

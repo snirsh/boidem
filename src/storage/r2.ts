@@ -37,7 +37,9 @@ export function r2Store(config: R2Config, fetchImpl: typeof fetch = fetch): Obje
     const url = origin + path(key);
     const payloadHash = body === undefined ? 'UNSIGNED-PAYLOAD' : createHash('sha256').update(body).digest('hex');
     const signed = sign({ ...credentials, method, url, headers, payloadHash, date: new Date() });
-    return fetchImpl(url, { method, headers: signed, body });
+    // Without identity, Cloudflare gzips JSON and text and drops Content-Length. Left unsigned so a proxy
+    // that rewrites Accept-Encoding cannot break the signature.
+    return fetchImpl(url, { method, headers: { ...signed, 'accept-encoding': 'identity' }, body });
   }
 
   const etagOf = (res: Response): string => res.headers.get('etag') ?? '';
