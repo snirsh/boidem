@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { sha256, site } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
 import { listen, SANDBOX_NO_STORE, security } from './http.js';
+import { expectOwnPage, expectUntouched, USER_FILES } from './own-page.js';
 
 const CSS = 'body { color: rebeccapurple }\n';
 const CSS_TYPE = 'text/css; charset=utf-8';
@@ -12,6 +13,7 @@ const objects = {
     '%2e%2e/x': { body: '<!doctype html><title>decoy</title>\n', contentType: HTML },
   }),
   ...site('x', { 'index.html': { body: '<!doctype html><title>x</title>\n', contentType: HTML } }),
+  ...site('u', USER_FILES),
 };
 const BUCKET_PREFIX = '/boidem/';
 
@@ -66,6 +68,13 @@ describe('api/serve backed by R2', () => {
     expect(res.status).toBe(404);
     expect(res.headers.location).toBeUndefined();
     expect(security(res.headers)).toStrictEqual(SANDBOX_NO_STORE);
+    expectOwnPage(res.body);
     expect(blobs()).toStrictEqual([]);
+  });
+
+  it.each(Object.keys(USER_FILES))('streams the user file %s byte for byte', async (path) => {
+    const res = await send(`/u/${path}`);
+    expect(res.status).toBe(200);
+    expectUntouched(path, res.bytes, res.headers['content-length']);
   });
 });

@@ -1,5 +1,6 @@
 import type { ManifestFile, SiteStore } from '../storage/store.js';
-import { siteResponse, TEXT_PLAIN } from './respond.js';
+import { OWN_PAGES, TEXT_HTML } from './page.js';
+import { siteResponse } from './respond.js';
 
 export type SitePath =
   | { kind: 'not-found' }
@@ -77,11 +78,11 @@ function render(outcome: Outcome): Response {
     case 'redirect':
       return siteResponse(308, 'none', { location: outcome.location });
     case 'not-found':
-      return siteResponse(404, 'none', TEXT_PLAIN, 'Not found\n');
+      return siteResponse(404, 'none', TEXT_HTML, OWN_PAGES[404]);
     case 'method-not-allowed':
-      return siteResponse(405, 'none', { ...TEXT_PLAIN, allow: 'GET, HEAD' }, 'Method not allowed\n');
+      return siteResponse(405, 'none', { ...TEXT_HTML, allow: 'GET, HEAD' }, OWN_PAGES[405]);
     case 'error':
-      return siteResponse(500, 'none', TEXT_PLAIN, 'Internal error\n');
+      return siteResponse(500, 'none', TEXT_HTML, OWN_PAGES[500]);
   }
 }
 
