@@ -6,11 +6,11 @@
 <title>The specimen · boidem</title>
 <meta name="description" content="A boidem site kept in a thick glass jar. Left alone it dries out over its 30-day clock; uncork it and it comes back.">
 <meta name="color-scheme" content="dark">
-<meta name="theme-color" content="#120c08">
+<meta name="theme-color" content="#0a0706">
 <link rel="icon" href="data:,">
 <style>
 :root {
-  --wall: #0d0907;
+  --wall: #0a0706;
   --edge-top: #2a1a10;
   --edge: #1a100a;
   --edge-deep: #120b07;
@@ -43,7 +43,7 @@ a:hover { text-decoration-color: var(--amber); }
   height: max(26rem, calc(100svh - var(--strip)));
   margin: 0;
   overflow: hidden;
-  background: radial-gradient(120% 90% at 50% 62%, #2a190d 0%, #140d08 46%, var(--wall) 80%);
+  background: radial-gradient(90% 80% at 45% 30%, #24160c 0%, #120c08 50%, var(--wall) 85%);
   outline: none;
 }
 .scene::after {
@@ -197,7 +197,7 @@ footer p { max-width: 78rem; margin: 0 auto; }
 }
 @media (max-width: 34rem) {
   :root { --strip: 0rem; }
-  .scene { height: max(22rem, 64svh); }
+  .scene { height: max(24rem, 72svh); }
   .bench { padding-top: 1.1rem; }
   .bench-row { grid-template-columns: 1fr; gap: 0.9rem; }
   .keys { grid-row: auto; gap: 0.3rem 0.9rem; }
@@ -234,8 +234,9 @@ footer p { max-width: 78rem; margin: 0 auto; }
         <li><kbd>L</kbd>lift</li>
         <li><kbd>U</kbd>uncork</li>
         <li><kbd>[</kbd><kbd>]</kbd>time</li>
+        <li><kbd>B</kbd>lamp</li>
         <li><kbd>M</kbd>mute</li>
-        <li>or drag the jar, hold to lift, tap the cork</li>
+        <li>or drag the jar, hold to lift, tap the cork or the lamp</li>
       </ul>
       <div class="controls">
         <button type="button" id="uncork" aria-pressed="false">Uncork</button>
