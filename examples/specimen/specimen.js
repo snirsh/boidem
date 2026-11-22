@@ -22,9 +22,9 @@
     RO: 1.0, RI: 0.9, H: 2.5, BOT: 0.24,
     CORK_R: 0.885, CORK_IN: 0.34, CORK_OUT: 0.3,
     FULL: 2.02, EMPTY: 0.27,
-    LAB_TH: Math.PI / 2 + 1.02, LAB_W: 1.22, LAB_Y0: 0.74, LAB_Y1: 1.74,
-    CARD_ANG: -0.36, CARD_W: 1.16, CARD_X: 0.2, CARD_Y0: 0.29, CARD_Y1: 1.71,
-    CORK_REST: [-1.5, 0.0, -1.9], CORK_REST_TALL: [0.62, 0.0, -2.7]
+    LAB_TH: Math.PI / 2 + 0.8, LAB_W: 1.22, LAB_Y0: 0.74, LAB_Y1: 1.74,
+    CARD_ANG: -0.26, CARD_W: 1.12, CARD_X: 0.29, CARD_Y0: 0.29, CARD_Y1: 1.71,
+    CORK_REST: [-1.5, 0.0, -1.9], CORK_REST_TALL: [-1.1, 0.0, -2.6]
   };
 
   var SIM = { DAYS: 30, VISIT_S: 150, START_DAY: 13, REVIVE_S: 2.9, SEAL_S: 1.2 };
@@ -420,7 +420,9 @@
     var aspect = w / h;
     var tv = Math.tan(FOV / 2);
     var dist = Math.max(2.12 / tv, 1.66 / (tv * aspect));
-    var target = [0, 1.36, 0];
+    // On wide frames, look a little left of the jar so it sits right of centre.
+    var shift = aspect > 1.3 ? -0.07 * 2 * dist * tv * aspect : 0;
+    var target = [Math.cos(sim.yaw) * shift, 1.36, -Math.sin(sim.yaw) * shift];
     var cp = Math.cos(sim.pitch);
     var cam = [target[0] + dist * Math.sin(sim.yaw) * cp, target[1] + dist * Math.sin(sim.pitch), target[2] + dist * Math.cos(sim.yaw) * cp];
     var fwd = norm(sub(target, cam));
@@ -549,15 +551,20 @@
 
     c.textAlign = 'left';
     c.font = '600 20px ' + SERIF;
-    spaced(c, 'SEALED', 58, 336, 3, 'left');
-    spaced(c, 'KEPT', 58, 396, 3, 'left');
-    c.font = '400 30px ' + TYPE;
+    spaced(c, 'SEALED', 58, 330, 3, 'left');
+    c.font = '400 26px ' + TYPE;
     c.fillStyle = '#3a2a1c';
-    c.fillText(sealDate(day), 178, 338);
-    c.fillText('day ' + String(Math.floor(day)).padStart(2, '0') + ' / 30', 178, 398);
-    c.font = '400 19px ' + TYPE;
+    c.fillText(sealDate(day), 178, 331);
+    // The day is the label's loudest line: it is the state.
+    c.font = '400 84px ' + TYPE;
+    var dayText = 'day ' + String(Math.floor(day)).padStart(2, '0');
+    c.fillText(dayText, 52, 426);
+    var dw = c.measureText(dayText).width;
+    c.font = '400 34px ' + TYPE;
+    c.fillText('/ 30', 52 + dw + 12, 426);
+    c.font = '400 18px ' + TYPE;
     c.fillStyle = 'rgba(43,33,24,0.8)';
-    c.fillText('keep cool · visit often', 58, 452);
+    c.fillText('keep cool · visit often', 58, 462);
 
     if (stamp) {
       c.save();
@@ -688,17 +695,18 @@
     // Studio: dark workshop, two tall softbox strips (only seen in reflections and through glass), lamp bokeh.
     'vec3 env(vec3 d,bool lights){',
     '  float el=d.y, az=atan(d.x,d.z);',
-    '  vec3 c=mix(vec3(.006,.0045,.0035),vec3(.022,.016,.011),smoothstep(-.2,.5,el));',
+    '  vec3 c=mix(vec3(.009,.006,.004),vec3(.03,.019,.011),smoothstep(-.25,.35,el));',
     '  c+=vec3(.05,.028,.014)*exp(-pow(wrapA(az-PI)*1.4,2.))*smoothstep(.4,-.02,el)*smoothstep(-.15,.04,el);',
     '  if(lights){',
     '    float a1=abs(wrapA(az+1.2)), a2=abs(wrapA(az-1.95));',
-    '    c+=vec3(1.,.88,.72)*5.*smoothstep(.2,.13,a1)*smoothstep(-.75,-.6,el)*smoothstep(.85,.7,el);',
-    '    c+=vec3(.84,.9,1.)*3.*smoothstep(.09,.06,a2)*smoothstep(-.75,-.6,el)*smoothstep(.7,.55,el);',
-    '    c+=vec3(1.,.8,.6)*.9*smoothstep(.82,.96,el);',
+    '    c+=vec3(1.,.88,.72)*3.6*smoothstep(.2,.12,a1)*smoothstep(-.8,-.35,el)*smoothstep(.85,.45,el);',
+    '    c+=vec3(.84,.9,1.)*2.6*smoothstep(.14,.08,a2)*smoothstep(-.8,-.4,el)*smoothstep(.7,.4,el);',
+    '    c+=vec3(1.,.8,.6)*.5*smoothstep(.82,.96,el);',
     '    c+=KEY*.25*smoothstep(.93,.985,dot(d,LDIR));',
     '  }',
-    '  c+=vec3(.5,.26,.1)*.11*exp(-pow(acos(clamp(dot(d,normalize(vec3(-.55,.02,-.83))),-1.,1.))/.09,2.));',
-    '  c+=vec3(.5,.3,.14)*.07*exp(-pow(acos(clamp(dot(d,normalize(vec3(.6,.0,-.8))),-1.,1.))/.06,2.));',
+    '  vec3 B[5]=vec3[5](vec3(-.62,-.03,-.78),vec3(-.74,-.07,-.67),vec3(.42,-.035,-.9),vec3(.56,-.08,-.82),vec3(.7,-.02,-.71));',
+    '  float R[5]=float[5](.016,.011,.013,.018,.01);',
+    '  for(int i=0;i<5;i++){ float a=acos(clamp(dot(d,normalize(B[i])),-1.,1.)); float k=1.-a/R[i]; c+=vec3(1.,.56,.22)*(.2+.05*float(i&1))*smoothstep(0.,.35,k)*(.75+.25*k); }',
 '  return c;',
     '}',
 
@@ -744,7 +752,8 @@
     '    float w=vn(q*2.6+uTime*.6*uRipple)+vn(q*3.3-uTime*.5*uRipple+5.);',
     '    float web=pow(clamp(1.-abs(w-1.),0.,1.),7.);',
     '    vec3 tint=mix(vec3(1.,.83,.42),vec3(.7,.48,.26),uDry);',
-    '    vec3 lt=tint*(.42+focus*(1.-uDry*.5)+web*1.1*(1.-uDry*.4));',
+    '    float fall=exp(-tc*.3);',
+    '    vec3 lt=tint*(.42+(focus*(1.-uDry*.5)+web*1.1*(1.-uDry*.4))*fall);',
     '    tr=mix(tr,tr*lt,wet);',
     '  }',
     '  tr*=mix(vec3(1),vec3(.62,.55,.42),smoothstep(uFill+.01,FULL,pc.y)*smoothstep(FULL+.08,FULL,pc.y)*uDry);',
@@ -768,6 +777,7 @@
     '  float dj=length(p.xz-uJP.xz)-RO;',
     '  float ao=1.-.72*exp(-max(dj,0.)/(.06+uLift*.8))/(1.+uLift*5.);',
     '  if(dj<0.) ao*=mix(.35,1.,smoothstep(0.,.5,uLift));',
+    '  ao*=1.-.55*exp(-abs(dj)/.03)/(1.+uLift*12.);',
     '  vec3 ca=uCA,cb=uCB,ba=cb-ca; float hh=clamp(dot(p-ca,ba)/dot(ba,ba),0.,1.);',
     '  float dc=length(p-ca-ba*hh)-CR; ao*=1.-.6*exp(-max(dc,0.)/.07)*smoothstep(1.6,.9,min(ca.y,cb.y));',
     '  vec3 col=alb*(KEY*LDIR.y*pool*L+FILLC*FDIR.y*(.35+.65*pool)*ao+vec3(.03,.022,.016)*ao)*ao;',
@@ -833,7 +843,7 @@
     '  vec2 uv=vec2(x/CW+.5,(CY1-p.y)/(CY1-CY0));',
     '  if(uv.x<0.||uv.x>1.||uv.y<0.||uv.y>1.) return vec4(0);',
     '  vec2 e=min(uv,1.-uv); float deckle=vn(uv*vec2(60.,70.))*.008+.002;',
-    '  if(min(e.x,e.y)<deckle) return vec4(0);',
+    '  float alpha=smoothstep(deckle,deckle+.006,min(e.x,e.y)); if(alpha<=0.) return vec4(0);',
     '  t=tt; bool back=dn>0.;',
     '  vec3 tex=texture(uCard,vec2(back?1.-uv.x:uv.x,uv.y)).rgb;',
     '  vec3 paper=vec3(.94,.9,.82);',
@@ -850,7 +860,7 @@
     '  vec3 col=c*light;',
     '  col+=tex*uGlow*.55*(1.-dryHere)*(back?.25:1.);',
     '  col*=mix(vec3(1),vec3(1.,.9,.6),sub*(1.-uDry)*.35);',
-    '  return vec4(col,1.);',
+    '  return vec4(col,alpha);',
     '}',
 
     'vec3 sediment(vec3 p,bool underside){',
@@ -886,7 +896,7 @@
     '  if(part==2){ m=2; if(uCorkSeat<JH){ return cork(ro+rd*tJ,vec3(0,1,0),rd); } }',
     '  else {',
     '    vec3 n=part==0?vec3(p.x,0.,p.z)/RO:(part==1?vec3(0,1,0):vec3(0,-1,0));',
-    '    if(part==0){ n=normalize(n+vec3(0,1,0)*smoothstep(JH-.09,JH,p.y)*.6-vec3(0,1,0)*smoothstep(.09,0.,p.y)*.6); }',
+    '    if(part==0){ n=normalize(n+vec3(0,1,0)*smoothstep(JH-.09,JH,p.y)*.6-vec3(0,1,0)*smoothstep(.12,0.,p.y)*.3); }',
     '    float th=atan(p.z,p.x);',
     '    if(part==0){ vec2 luv; float lm=labelMask(th,p.y,luv);',
     '      if(lm>0.){',
@@ -973,7 +983,7 @@
     '          float rr=length(s.xz); float v=vn(vec2(ang*7.,s.y*9.-uSwirlA*.6)+rr*13.); sp+=smoothstep(.86,.97,v); }',
     '        col+=thr*sp*uSwirl*vec3(.5,.42,.25)*.06*(1.-uDry);',
     '      }',
-    '      if(nx==4){ col+=thr*cc.rgb; return col; }',
+    '      if(nx==4){ col+=thr*cc.rgb*cc.a; if(cc.a>.99) return col; thr*=1.-cc.a; continue; }',
     '      if(nx==1){ col+=thr*sediment(p,false); return col; }',
     '      if(nx==2){ if(uCorkSeat<JH){ col+=thr*cork(uJP+L2W*p,L2W*vec3(0,-1,0),L2W*d)*.4; return col; }',
     '        col+=thr*background(uJP+L2W*p,L2W*d,true); return col; }',
@@ -1028,11 +1038,11 @@
     root.dataset.render = 'still';
     canvas.hidden = true;
     var img = doc.getElementById('still');
-    img.alt = 'A thick glass jar on a workbench, corked, holding a tiny paper website in pale gold fluid, a paper label on the glass.';
+    img.alt = 'A still render of a thick glass jar on a workbench, corked, holding a tiny paper website in pale gold fluid, a paper label on the glass.';
     img.src = img.getAttribute('data-src');
     img.hidden = false;
     doc.getElementById('still-note').hidden = false;
-    scene.setAttribute('aria-label', 'Still photograph: ' + img.alt + ' WebGL2 is unavailable, so the jar cannot be turned or uncorked here.');
+    scene.setAttribute('aria-label', img.alt + ' WebGL2 is unavailable, so the jar cannot be turned or uncorked here.');
     uncorkBtn.disabled = true;
     var done = function () { root.dataset.ready = '1'; };
     if (img.complete) done(); else { img.onload = done; img.onerror = done; }
