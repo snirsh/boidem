@@ -76,9 +76,11 @@ describe('vercel.json', () => {
       { source: '/_b', destination: '/api/reserved' },
       { source: '/_b/api/:path*', destination: '/api/deploy' },
       { source: '/_b/:path*', destination: '/api/reserved' },
+      { source: '/_b/:path*/', destination: '/api/reserved' },
       { source: '/', destination: '/api/serve' },
       { source: '/:slug', destination: '/api/serve' },
       { source: '/:slug/:path*', destination: '/api/serve' },
+      { source: '/:slug/:path*/', destination: '/api/serve' },
     ]);
   });
 
