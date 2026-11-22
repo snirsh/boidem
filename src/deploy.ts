@@ -25,7 +25,7 @@ type Ticket = {
 };
 type Ctx = { deps: DeployDeps; store: ObjectStore; now: number; slug: string; deviceId: string; body: Record<string, unknown> };
 
-export const SITE_ORIGIN = 'https://p.snirsh.codes';
+export const SITE_ORIGIN = 'https://boidem.snirsh.codes';
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const DAILY_DEPLOY_LIMIT = 200;
 export const STORAGE_LIMIT_BYTES = 5 * 1024 ** 3;
