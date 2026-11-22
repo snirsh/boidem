@@ -29,7 +29,7 @@ const COMMANDS = new Map<string, Command>([
   [
     'deploy',
     {
-      usage: 'deploy <dir|file.html> [--slug <slug>] [--replace <deployId> | --force] [--public | --private] [--base-url <url>]',
+      usage: 'deploy <dir|file.html> [--slug <slug>] [--replace <deployId> | --force] [--public | --private] [--unlisted | --listed] [--base-url <url>]',
       summary: 'deploy a directory with an index.html, or a single .html file',
       options: {
         slug: { type: 'string' },
@@ -37,12 +37,15 @@ const COMMANDS = new Map<string, Command>([
         force: { type: 'boolean' },
         public: { type: 'boolean' },
         private: { type: 'boolean' },
+        unlisted: { type: 'boolean' },
+        listed: { type: 'boolean' },
         'base-url': { type: 'string' },
       },
       run: async (io, positionals, values) => {
         const [input, ...extra] = positionals;
         if (input === undefined || extra.length > 0) throw new CliError('deploy takes exactly one directory or .html file', 2);
         if (values.public && values.private) throw new CliError('pass --public or --private, not both', 2);
+        if (values.unlisted && values.listed) throw new CliError('pass --unlisted or --listed, not both', 2);
         await deploy(io, {
           input,
           slug: str(values.slug),
@@ -50,6 +53,7 @@ const COMMANDS = new Map<string, Command>([
           replace: str(values.replace),
           force: values.force === true,
           visibility: values.public ? 'public' : values.private ? 'private' : null,
+          listed: values.unlisted ? false : values.listed ? true : null,
         });
       },
     },
