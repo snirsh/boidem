@@ -9,7 +9,7 @@
 <meta name="theme-color" content="#eef0ea" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1a21" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%231c5a4e'/%3E%3Crect x='5' y='6' width='22' height='9' rx='1' fill='%23eef0ea'/%3E%3Cpath d='M16 6v9' stroke='%231c5a4e' stroke-width='1.6'/%3E%3Crect x='17.5' y='9' width='5' height='4.5' fill='%23f0b429'/%3E%3Crect x='10' y='18' width='12' height='14' fill='%23eef0ea'/%3E%3C/svg%3E">
-<script>(function(d){if(!CSS.supports('animation-timeline: view()')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)d.classList.add('io')})(document.documentElement)</script>
+<script>(function(d){if('IntersectionObserver' in window&&!CSS.supports('animation-timeline: view()')&&!matchMedia('(prefers-reduced-motion: reduce)').matches)d.classList.add('io')})(document.documentElement)</script>
 <style>
 :root{
   --plaster:#eef0ea;--plaster-hi:#f8f9f5;--plaster-lo:#dfe4dc;
@@ -513,7 +513,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
     addEventListener('resize',function(){size();draw()},{passive:true});
     addEventListener('load',function(){size();draw()});
   }
-  if(!d.classList.contains('io')||!('IntersectionObserver' in window))return;
+  if(!d.classList.contains('io'))return;
   var seen=new IntersectionObserver(function(es){es.forEach(function(e){if(e.isIntersecting){e.target.classList.add('in');seen.unobserve(e.target)}})},{rootMargin:'0px 0px -10% 0px'});
   q('.floor,.life,.nope li').forEach(function(el){seen.observe(el)});
   var steps=q('.step'),groups=q('.dg [data-s]'),above=steps.map(function(){return false});
