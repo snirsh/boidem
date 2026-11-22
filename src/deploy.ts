@@ -4,7 +4,7 @@ import { ACTIONS, type Action, parseMasterKey, seal, unseal, verifyToken } from 
 import { type Blob, type DeployKind, type DeployManifest, deploymentJson, validateManifest } from './manifest.js';
 import { Rejection } from './rules.js';
 import { appJson } from './serve/respond.js';
-import { isSiteSlug } from './serve/site.js';
+import { isSiteSlug, SITE_ORIGIN } from './serve/site.js';
 import { r2ConfigFromEnv, r2Store, StoreError } from './storage/r2.js';
 import { type ObjectStore, parseSlugRecord, type SlugRecord } from './storage/store.js';
 
@@ -25,7 +25,7 @@ type Ticket = {
 };
 type Ctx = { deps: DeployDeps; store: ObjectStore; now: number; slug: string; deviceId: string; body: Record<string, unknown> };
 
-export const SITE_ORIGIN = 'https://boidem.snirsh.codes';
+export { SITE_ORIGIN };
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const DAILY_DEPLOY_LIMIT = 200;
 export const STORAGE_LIMIT_BYTES = 5 * 1024 ** 3;
