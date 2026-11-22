@@ -1,7 +1,7 @@
 import { OWN_PAGES, TEXT_HTML } from '../serve/page.js';
 import { APP_SECURITY, appPage, responder } from '../serve/respond.js';
 import type { ObjectStore } from '../storage/store.js';
-import { HOME_STYLE_SRC, homePage } from './page.js';
+import { FAVICON_SVG, HOME_STYLE_SRC, homePage } from './page.js';
 import { showcaseReader } from './showcase.js';
 
 // Only images from the site routes, and no script.
@@ -14,9 +14,12 @@ const homeResponse = responder(HOME_SECURITY);
 // GET / : the public, listed sites. A missing store (no R2 env) shows the empty attic; a failing one, a calm note.
 export function homeHandler(store: ObjectStore | null, options: { now?: () => number } = {}) {
   const reader = store && showcaseReader(store, options);
-  return async (request: Request): Promise<Response> => {
+  return async (request: Request, pathname = '/'): Promise<Response> => {
     if (request.method !== 'GET' && request.method !== 'HEAD') {
       return appPage(405, 'none', { ...TEXT_HTML, allow: 'GET, HEAD' }, OWN_PAGES[405]);
+    }
+    if (pathname === '/favicon.svg') {
+      return homeResponse(200, 'home', { 'content-type': 'image/svg+xml' }, request.method === 'HEAD' ? null : FAVICON_SVG);
     }
     const showcase = reader ? await reader.read() : { builtAt: '', sites: [] };
     const html = homePage(showcase ? { kind: 'sites', sites: showcase.sites } : { kind: 'unavailable' });
