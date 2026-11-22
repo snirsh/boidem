@@ -23,7 +23,7 @@ browser ──> p.snirsh.codes/<slug>/<path> ──> Vercel Function ──strea
 
 - **Serving and API**: one Vercel project on Hobby, Node.js functions, path routing via
   `vercel.json` rewrites. `/<slug>/*` goes to the site handler. `/_b/*` is the app:
-  API, passkey login, setup, MCP endpoint, minimal admin page. No framework needed.
+  API, passkey login, setup, MCP endpoint. No admin page and no framework.
 - **Storage**: one R2 bucket for blobs, manifests, slug records, and archive state.
   No database.
 - **Surfaces**: `boidem` CLI (`deploy`, `ls`, `rm`, `revive`, `device add`, `init`); a
@@ -257,10 +257,11 @@ record, requested via sous-chef.
 
 ## 10. Out of scope
 
-No discovery or explorer, reviews/comments/drawings, browser SDK (db, files, AI, live),
-thumbnails, AI scoring, analytics dashboards, teams/sharing/ownership, forks, GitHub
-Action, Slack hooks, WebMCP, export formats, anonymous publishing, custom domains, or
-anything paid. That is what we deliberately drop.
+No top bar or preview shell, explorer, gallery, "my sites" list, dashboard or admin page.
+No discovery, ranking, thumbnails, comments, drawings, analytics, browser SDK, Slack hooks,
+or backend APIs for site code (no db, AI or websockets). No multi-user features, sharing,
+forks, custom domains, anonymous publishing or anything paid. New feature asks first get
+shown how the existing pieces already do it; anything new goes to Snir as a proposal.
 
 ## 11. Open questions
 
