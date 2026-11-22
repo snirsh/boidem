@@ -29,3 +29,5 @@ const responder =
 export const siteResponse = responder(SITE_SECURITY);
 const appResponse = responder(APP_SECURITY);
 export const appNotFound = (): Response => appResponse(404, 'none', TEXT_PLAIN, 'Not found\n');
+export const appJson = (status: number, body: unknown, headers: Record<string, string> = {}): Response =>
+  appResponse(status, 'none', { 'content-type': 'application/json; charset=utf-8', ...headers }, JSON.stringify(body));
