@@ -22,7 +22,8 @@ browser ──> boidem.snirsh.codes/<slug>/<path> ──> Vercel Function ──
 ```
 
 - **Serving and API**: one Vercel project on Hobby, Node.js functions, path routing via
-  `vercel.json` rewrites. `/<slug>/*` goes to the site handler. `/_b/*` is the app:
+  `vercel.json` rewrites. `/` (and its icon, `/favicon.svg`) goes to the showcase handler (section
+  4a). `/<slug>/*` goes to the site handler. `/_b/*` is the app:
   API, passkey login, setup, MCP endpoint. No admin page and no framework.
 - **Storage**: one R2 bucket for blobs, manifests, slug records, and archive state.
   No database.
@@ -37,7 +38,9 @@ browser ──> boidem.snirsh.codes/<slug>/<path> ──> Vercel Function ──
 | --- | --- | --- |
 | `blobs/<sha256>` | file bytes, `Content-Type` set on PUT | immutable, content-addressed |
 | `deployments/<deployId>.json` | manifest: `{path: {sha256, contentType, size}}`, `kind` (`site`/`html`/`md`), `renderer` (`md@1`), `createdAt`, `deviceId` | immutable |
-| `slugs/<slug>.json` | `{current: deployId, previous: [deployId x2], visibility: public/private, createdAt, lastSeen}` | mutable, guarded by ETag |
+| `slugs/<slug>.json` | `{current: deployId, previous: [deployId x2], visibility: public/private, listed?: bool, createdAt, lastSeen}`; a missing `listed` means listed | mutable, guarded by ETag |
+| `cards/<slug>/<deployId>.json` | `{title, description, image, deployedAt}` read from that deployment's `index.html` (section 4a) | immutable, derived |
+| `index/showcase.json` | `{builtAt, sites: [{slug, title, description, image, deployedAt}]}` for public, listed slugs, or `{stale: true}` | mutable cache, guarded by ETag |
 | `archive/slugs/<slug>.json` | the slug record at archive time plus `archivedAt` | moved in/out |
 | `devices.json` | `{deviceId: {name, createdAt, revoked}}` | mutable, guarded by ETag |
 | `stats/<yyyy-mm-dd>.json` | deploy count, bytes added | mutable, guarded by ETag |
@@ -123,6 +126,72 @@ Referrer-Policy: no-referrer
 
 `/_b/*` app pages get a strict CSP with `frame-ancestors 'none'` instead.
 
+## 4a. Showcase (`/`)
+
+`/` lists every slug that is `public` and not `listed: false`, newest deploy first, as a card:
+title, one-line description, an image or a drawn fallback, and a link to `/<slug>/`. A private
+site never appears. `boidem deploy --unlisted` keeps a public site off the page (propose takes
+`listed`, the ticket carries it, finalize writes it); `--listed` puts it back; no flag keeps the
+slug's setting. The one rule for "on the page" is `entryFor` in `src/showcase/showcase.ts`.
+
+**Cards.** At finalize, after the pointer swap, the server reads at most 64 KiB of the
+deployment's `index.html` with a small bounded parser (no dependency): `<title>` (else
+`og:title`), `meta name=description` (else `og:description`), and `og:image`. Text is
+entity-decoded, stripped of control, bidi and zero-width characters, whitespace-collapsed and
+cut to 80 / 160 characters. `og:image` counts only if it resolves to a file in this same
+deployment under this same slug, with a raster content type (png, jpeg, webp, avif, gif; never
+SVG) and at most 2 MiB; else a root `og.*`, `preview.*` or `still.*` does; else the card gets a
+CSS-drawn kraft box labelled with the slug. Deployments older than cards (today's `hi`,
+`specimen`) are backfilled lazily by the read side from their stored manifest and blob; nothing
+is republished.
+
+**Index and races.** The index is a cache; slug records stay the truth.
+- Finalize re-derives its slug's entry with a compare-and-swap: read the index (ETag), *then*
+  read the slug record and card, then `PUT If-Match`. Reading the index first means any writer
+  that got in between fails the `If-Match`, so an older finalize cannot overwrite a newer one.
+  Up to 4 attempts, then it writes `{stale: true}` unconditionally, which is safe because the
+  index holds nothing a rebuild can't recompute. Finalize never creates a missing index, so a
+  partial one never looks complete.
+- The read side rebuilds when the index is missing, stale, malformed, or more than an hour old:
+  `LIST slugs/`, read each record and card, then `PUT If-Match` (or `If-None-Match: *`) against the
+  ETag it read first. A 412 means a finalize wrote after the rebuild started, so the rebuild's
+  write is dropped and the finalize's stands. The hourly rebuild also picks up changes that
+  bypass finalize (a future visibility command, sweeper or revive should still call
+  `refreshShowcase`).
+- Failures never fail a deploy: card and index work after the swap is logged and skipped, and
+  the read side repairs it. A broken index is rebuilt; if storage is down the page shows a calm
+  note (200, `no-store`) or the last good copy in memory, never a 500.
+
+**Headers.** The page never inlines or executes site content: every text field and attribute is
+HTML-escaped, and images are only `<img src="/<slug>/<path>">`, served by the site handler with
+the sandbox CSP like any site file. `/` gets its own policy, never the sandbox:
+
+```
+Content-Security-Policy: default-src 'none'; style-src 'sha256-…'; img-src 'self';
+  base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+X-Content-Type-Options: nosniff
+Referrer-Policy: no-referrer
+Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300
+```
+
+No script, no web font, one hashed `<style>`.
+
+**Cost per request** (N = public, listed sites):
+
+| Case | Function | Class A | Class B |
+| --- | --- | --- | --- |
+| CDN hit (most traffic, `s-maxage=60`) | 0 | 0 | 0 |
+| Warm function, memo < 30 s | 1 | 0 | 0 |
+| Cold or memo expired, index fresh | 1 | 0 | 1 (index) |
+| Rebuild (missing, stale, or hourly) | 1 | 2 (LIST, PUT index) | 1 + 2N (index, records, cards) |
+| First backfill of an old deployment | +0 | +1 (PUT card) | +2 (manifest, `index.html`) |
+| Added to each finalize | 0 | 2 (card, index) | 4 (`index.html`, index, record, card) |
+
+Bound: the CDN lets through at most about one request a minute per region, about 43,000 a month
+per region, each at most one Class B. Rebuilds run at most hourly: with N = 50 that is about
+1,400 Class A and 73,000 Class B a month. Even at the 200-deploys/day cap, finalize adds about
+12,000 Class A a month. All of it is a few percent of the 25% targets in section 8.
+
 ## 5. Isolation and auth
 
 **Threat.** Sites and the app share the origin `boidem.snirsh.codes`. Site code is untrusted
@@ -182,7 +251,7 @@ manifests, or logs. Revoking a device is one ETag-guarded write.
 - **GC.** A weekly cron builds the set of hashes referenced by live and archived
   manifests (the refcount) and deletes unreferenced blobs older than 24 h, to spare
   in-flight uploads. Each slug keeps its current deployment plus 2 previous ones; older
-  manifests are deleted. Archived records past 90 days are deleted and their blobs fall
+  manifests are deleted, and their `cards/<slug>/<deployId>.json` with them. Archived records past 90 days are deleted and their blobs fall
   to GC. Deletes are free ops on R2.
 
 ## 7. Rate limits
@@ -257,7 +326,8 @@ record, requested via sous-chef.
 
 ## 10. Out of scope
 
-No top bar or preview shell, explorer, gallery, "my sites" list, dashboard or admin page.
+No top bar or preview shell, explorer, "my sites" list, dashboard or admin page. The one gallery
+is the public showcase at `/` (section 4a): public, listed sites only, read-only, no private data.
 No discovery, ranking, thumbnails, comments, drawings, analytics, browser SDK, Slack hooks,
 or backend APIs for site code (no db, AI or websockets). No multi-user features, sharing,
 forks, custom domains, anonymous publishing or anything paid. New feature asks first get
@@ -276,5 +346,6 @@ shown how the existing pieces already do it; anything new goes to Snir as a prop
 4. **Archive retention before GC.** Recommend 90 days. Storage is cheap at this scale.
 5. **Next.js or plain functions?** Recommend plain Node functions + `vercel.json`. Less
    code, cold starts, and surface.
-6. **What does `boidem.snirsh.codes/` show?** Recommend a CSP'd 404. The site list lives
-   behind login at `/_b/`.
+6. **What does `boidem.snirsh.codes/` show?** Decided (Snir, 2026-11-23): the public showcase,
+   section 4a. Previously recommended a CSP'd 404. The full list, private sites included,
+   still belongs behind login at `/_b/`.
