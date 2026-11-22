@@ -1,0 +1,13 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "mkdir -p dist/static",
+  "outputDirectory": "dist/static",
+  "rewrites": [
+    { "source": "/_b", "destination": "/api/reserved" },
+    { "source": "/_b/:path*", "destination": "/api/reserved" },
+    { "source": "/", "destination": "/api/serve" },
+    { "source": "/:slug", "destination": "/api/serve" },
+    { "source": "/:slug/:path*", "destination": "/api/serve" }
+  ]
+}
