@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>boidem · where sites live</title>
-<meta name="description" content="boidem (בוידעם) puts a folder, one .html or one .md file up at p.snirsh.codes/&lt;slug&gt; in one command. Private by default, forgetful by design, content-addressed.">
+<meta name="description" content="boidem (בוידעם) puts a folder, one .html or one .md file up at boidem.snirsh.codes/&lt;slug&gt; in one command. Private by default, forgetful by design, content-addressed.">
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#eef0ea" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0f1a21" media="(prefers-color-scheme: dark)">
@@ -286,7 +286,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
     <figure class="cmd">
       <pre><code><span class="p">$</span> boidem deploy ./dist --slug hi
 <span class="o">  14 files · 3 new · 11 kept</span>
-<span class="o">  up →</span> <span class="u">https://p.snirsh.codes/hi/</span></code></pre>
+<span class="o">  up →</span> <span class="u">https://boidem.snirsh.codes/hi/</span></code></pre>
       <figcaption>Illustrative CLI. Point it at a folder, one <code>.html</code> file or one <code>.md</code> file.</figcaption>
     </figure>
     <div class="acts">
@@ -328,7 +328,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
 
 <section class="floor wrap" id="up" aria-labelledby="up-h">
   <h2 id="up-h">three things fit through the hatch.</h2>
-  <p class="lead">Hand it a folder, a single HTML file, or a single Markdown file. One command later it lives at <code>p.snirsh.codes/&lt;slug&gt;/</code>.</p>
+  <p class="lead">Hand it a folder, a single HTML file, or a single Markdown file. One command later it lives at <code>boidem.snirsh.codes/&lt;slug&gt;/</code>.</p>
   <ul class="kinds">
     <li><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path class="f" d="M5 13h14l4 5h20v22H5z"/><path d="M5 13V9h12l3 4"/></g></svg><b>a folder</b><code>boidem deploy ./dist --slug hi <span>→ /hi/</span></code></li>
     <li><svg viewBox="0 0 48 48" aria-hidden="true"><g class="ic"><path d="M11 5h18l9 9v29H11z"/><path d="M29 5v9h9"/><path class="f" d="M17 24h14v4H17z"/><path d="M17 33h14"/></g></svg><b>one .html file</b><code>boidem deploy cv.html --slug cv <span>→ /cv/</span></code></li>
@@ -345,7 +345,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
   </div>
   <figure class="url">
     <ol aria-label="Parts of a view link">
-      <li><span>p.snirsh.codes</span><small>the attic</small></li>
+      <li><span>boidem.snirsh.codes</span><small>the attic</small></li>
       <li><span>/hi</span><small>the slug</small></li>
       <li><span>/_v</span><small>view link</small></li>
       <li class="t"><span>/k7Qm…3xT</span><small>the token is the key</small></li>
@@ -394,7 +394,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
       <figure class="dgf">
         <svg class="dg" viewBox="0 0 400 474" role="img" aria-labelledby="dg-t dg-d">
           <title id="dg-t">How boidem publishes and serves a site</title>
-          <desc id="dg-d">Publishing: the CLI on your laptop packs and hashes files, asks the /_b function for a ten-minute upload token for one slug, PUTs the files straight to R2 with presigned URLs, then boidem re-hashes them and atomically swaps the pointer slugs/hi.json. Visiting: a visitor requests p.snirsh.codes/hi/, a Vercel route function reads the pointer and streams the blob back from R2 with the sandbox Content-Security-Policy on every response. Private sites answer only on /hi/_v/ followed by a view token.</desc>
+          <desc id="dg-d">Publishing: the CLI on your laptop packs and hashes files, asks the /_b function for a ten-minute upload token for one slug, PUTs the files straight to R2 with presigned URLs, then boidem re-hashes them and atomically swaps the pointer slugs/hi.json. Visiting: a visitor requests boidem.snirsh.codes/hi/, a Vercel route function reads the pointer and streams the blob back from R2 with the sandbox Content-Security-Policy on every response. Private sites answer only on /hi/_v/ followed by a view token.</desc>
           <g data-s="1">
             <rect class="nd" x="12" y="12" width="136" height="84" rx="8"/>
             <text class="t" x="26" y="40">your laptop</text>
@@ -475,7 +475,7 @@ footer a{display:inline-flex;align-items:center;min-height:44px;font-weight:600}
         <li class="step s3"><b>put it straight in r2</b><p>Files go up by presigned <code>PUT</code>, directly into R2. The bytes never pass through a function, and blobs R2 already holds are skipped.</p></li>
         <li class="step s4"><b>verify, then swap</b><p>boidem re-hashes what landed, then swaps one pointer, <code>slugs/hi.json</code>, in a single atomic write. Visitors get the old site or the new one, never half of each.</p></li>
         <li><h3>coming down</h3></li>
-        <li class="step s5"><b>someone knocks</b><p>A visitor opens <code>p.snirsh.codes/hi/</code>. A route function on Vercel takes the request and reads the pointer.</p></li>
+        <li class="step s5"><b>someone knocks</b><p>A visitor opens <code>boidem.snirsh.codes/hi/</code>. A route function on Vercel takes the request and reads the pointer.</p></li>
         <li class="step s6"><b>down from the attic</b><p>The route streams the blob back from R2 and stamps the sandbox <code>Content-Security-Policy</code> on every response. Sites get scripts, forms and popups, but never their own origin, so a site can’t read cookies, storage or anything of anyone else’s.</p></li>
         <li class="step s7"><b>private? bring the token</b><p>A private site answers only on <code>/hi/_v/&lt;token&gt;/</code>. No token, no site.</p></li>
       </ol>
