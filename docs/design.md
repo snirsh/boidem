@@ -150,12 +150,17 @@ is republished.
   read the slug record and card, then `PUT If-Match`. Reading the index first means any writer
   that got in between fails the `If-Match`, so an older finalize cannot overwrite a newer one.
   Up to 4 attempts, then it writes `{stale: true}` unconditionally, which is safe because the
-  index holds nothing a rebuild can't recompute. Finalize never creates a missing index, so a
-  partial one never looks complete.
+  index holds nothing a rebuild can't recompute. When the index is missing or already stale,
+  finalize still writes `{stale: true}`: it never creates a partial index, and the new ETag makes
+  any rebuild that read this slug before the change lose its write.
 - The read side rebuilds when the index is missing, stale, malformed, or more than an hour old:
   `LIST slugs/`, read each record and card, then `PUT If-Match` (or `If-None-Match: *`) against the
-  ETag it read first. A 412 means a finalize wrote after the rebuild started, so the rebuild's
-  write is dropped and the finalize's stands. The hourly rebuild also picks up changes that
+  ETag it read first. A 412 means a finalize wrote after the rebuild started, so its snapshot may
+  show a site that has since gone private: it is never served. The rebuild reads again, up to 3
+  times, then falls back to the last good copy in memory or the calm note. Every finalize writes
+  the index after its pointer swap, so no order of these steps can leave a private or unlisted
+  site in the stored index. What remains is caching: a change reaches visitors within the 30 s
+  memo plus the 60 s CDN window, the same as site pages. The hourly rebuild also picks up changes that
   bypass finalize (a future visibility command, sweeper or revive should still call
   `refreshShowcase`).
 - Failures never fail a deploy: card and index work after the swap is logged and skipped, and
