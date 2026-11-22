@@ -134,11 +134,24 @@ describe('showcaseReader', () => {
     expect(store.calls.filter((c) => c === 'list slugs/')).toHaveLength(3);
   });
 
-  it('still serves the rebuilt showcase when writing the index fails', async () => {
+  it('never serves a snapshot whose index write failed, since it may have lost to a finalize', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const store = memoryStore(SEED);
-    const readOnly: ObjectStore = { ...store, putJson: () => Promise.reject(new Error('R2 PUT failed')) };
-    expect(slugsOf(await showcaseReader(readOnly, { now: () => NOW }).read())).toStrictEqual(['hi', 'specimen']);
+    let failing = true;
+    const flaky: ObjectStore = { ...store, putJson: (...args) => (failing ? Promise.reject(new Error('R2 PUT failed')) : store.putJson(...args)) };
+    let now = NOW;
+    const reader = showcaseReader(flaky, { now: () => now });
+    expect(await reader.read()).toBeNull();
+    failing = false;
+    now += MEMO_MS;
+    expect(slugsOf(await reader.read())).toStrictEqual(['hi', 'specimen']);
+  });
+
+  it('treats an oversized index object as unusable and rebuilds without reading it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = memoryStore({ ...SEED, [INDEX_KEY]: `{"v":1,"pad":"${'x'.repeat(1024 * 1024)}"}` });
+    expect(slugsOf(await showcaseReader(store, { now: () => NOW }).read())).toStrictEqual(['hi', 'specimen']);
+    expect(read(store, INDEX_KEY).sites).toHaveLength(2);
   });
 });
 

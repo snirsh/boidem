@@ -11,7 +11,7 @@ export const HOME_SECURITY = {
 };
 const homeResponse = responder(HOME_SECURITY);
 
-// GET / : the public, listed sites. A missing store (no R2 env) shows the empty attic; a failing one, a calm note.
+// GET / : the public, listed sites. A missing (no R2 env) or failing store shows a calm note, never an empty attic.
 export function homeHandler(store: ObjectStore | null, options: { now?: () => number } = {}) {
   const reader = store && showcaseReader(store, options);
   return async (request: Request, pathname = '/'): Promise<Response> => {
@@ -21,7 +21,7 @@ export function homeHandler(store: ObjectStore | null, options: { now?: () => nu
     if (pathname === '/favicon.svg') {
       return homeResponse(200, 'home', { 'content-type': 'image/svg+xml' }, request.method === 'HEAD' ? null : FAVICON_SVG);
     }
-    const showcase = reader ? await reader.read() : { builtAt: '', sites: [] };
+    const showcase = reader && (await reader.read());
     const html = homePage(showcase ? { kind: 'sites', sites: showcase.sites } : { kind: 'unavailable' });
     return homeResponse(200, showcase ? 'home' : 'none', TEXT_HTML, request.method === 'HEAD' ? null : html);
   };
