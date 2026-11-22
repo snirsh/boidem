@@ -197,16 +197,11 @@ footer p { max-width: 78rem; margin: 0 auto; }
 }
 @media (max-width: 34rem) {
   :root { --strip: 0rem; }
-  .scene { height: max(24rem, 72svh); }
+  .scene { height: max(24rem, 64svh); }
   .bench { padding-top: 1.1rem; }
   .bench-row { grid-template-columns: 1fr; gap: 0.9rem; }
   .keys { grid-row: auto; gap: 0.3rem 0.9rem; }
   .controls button { flex: 1 1 0; }
-}
-/* Touch first: the pointer line is the legend; the keys stay for screen readers via aria-describedby. */
-@media (pointer: coarse) {
-  .keys li:not(:last-child) { display: none; }
-  .keys li:last-child::first-letter { text-transform: uppercase; }
 }
 @media (prefers-reduced-motion: reduce) {
   .controls button { transition: none; }
@@ -236,7 +231,7 @@ footer p { max-width: 78rem; margin: 0 auto; }
         <li><kbd>[</kbd><kbd>]</kbd>time</li>
         <li><kbd>B</kbd>lamp</li>
         <li><kbd>M</kbd>mute</li>
-        <li>or drag the jar, hold to lift, tap the cork or the lamp</li>
+        <li>Drag to turn · hold to lift · tap cork or lamp</li>
       </ul>
       <div class="controls">
         <button type="button" id="uncork" aria-pressed="false">Uncork</button>
