@@ -43,7 +43,7 @@ describe('boidem deploy against the real API over the memory store', () => {
     const { code, stdout, stderr } = await cli(['deploy', dir, '--slug', 'blog', '--public', '--base-url', server.origin], laptop.env);
     expect(stderr).toBe('');
     expect(code).toBe(0);
-    expect(stdout).toBe(`slug: blog\nuploaded 10 of 10 files (${bytes(site('v1'))} bytes), 0 deduped\nhttps://p.snirsh.codes/blog/\n`);
+    expect(stdout).toBe(`slug: blog\nuploaded 10 of 10 files (${bytes(site('v1'))} bytes), 0 deduped\nhttps://boidem.snirsh.codes/blog/\n`);
     expect(server.puts().length - putsBefore).toBe(10);
     firstDeployId = server.pointer('blog')!.current;
     expect(await server.get('/blog/')).toStrictEqual({ status: 200, body: site('v1')['index.html'] });
@@ -70,7 +70,7 @@ describe('boidem deploy against the real API over the memory store', () => {
     const pointer = server.pointer('blog');
     const { code, stdout, outbound } = await cli(['deploy', dir, '--slug', 'blog', '--base-url', server.origin], laptop.env);
     expect(code).toBe(0);
-    expect(stdout).toBe('slug: blog\nunchanged\nhttps://p.snirsh.codes/blog/\n');
+    expect(stdout).toBe('slug: blog\nunchanged\nhttps://boidem.snirsh.codes/blog/\n');
     expect(server.puts().length).toBe(putsBefore);
     expect(outbound.map((o) => new URL(o.url).pathname)).toStrictEqual(['/_b/api/deploy']);
     expect(server.pointer('blog')).toStrictEqual(pointer);
