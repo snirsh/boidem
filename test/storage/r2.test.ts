@@ -66,6 +66,37 @@ describe('r2Store', () => {
   });
 });
 
+describe('r2Store content encoding', () => {
+  // Mimics Cloudflare in front of R2: compressible types are gzipped and chunked unless the client asks for identity.
+  const r2Edge: typeof fetch = async (_input, init) => {
+    const body = '{"laptop":{"revoked":false}}';
+    const headers = new Headers({ 'content-type': 'application/json', etag: '"e1"' });
+    if (new Headers(init?.headers).get('accept-encoding') === 'identity') headers.set('content-length', String(body.length));
+    return new Response(init?.method === 'HEAD' ? null : body, { headers });
+  };
+
+  it('reads a compressible object through an edge that would otherwise strip Content-Length', async () => {
+    const store = r2Store(config, r2Edge);
+    const object = await store.get('devices.json');
+    expect(object?.size).toBe(28);
+    expect(await new Response(object?.body).text()).toBe('{"laptop":{"revoked":false}}');
+    expect(await store.head('devices.json')).toStrictEqual({ size: 28, etag: '"e1"' });
+  });
+
+  it('asks for identity on every request without signing it', async () => {
+    const fetch = fakeFetch(() => new Response('{}', { headers: { 'content-length': '2' } }));
+    const store = r2Store(config, fetch.impl);
+    await store.get('a');
+    await store.head('a');
+    await store.putJson('a', '{}');
+    expect(fetch.calls.map((c) => c.method)).toStrictEqual(['GET', 'HEAD', 'PUT']);
+    for (const call of fetch.calls) {
+      expect(call.headers.get('accept-encoding')).toBe('identity');
+      expect(call.headers.get('authorization')).not.toContain('accept-encoding');
+    }
+  });
+});
+
 describe('r2Store writes', () => {
   const at = (status: number, headers: Record<string, string> = {}, body: string | null = null) => () =>
     new Response(body, { status, headers });

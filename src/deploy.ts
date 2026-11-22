@@ -72,6 +72,7 @@ export function deployDepsFromEnv(env: Record<string, string | undefined>, fetch
 
 // pathname is the raw request path. Nothing touches the store before the token checks out.
 export async function handleDeployRequest(request: Request, pathname: string, deps: DeployDeps | null): Promise<Response> {
+  let step = 'request';
   try {
     if (!deps) fail(503, 'not configured');
     if (request.method !== 'POST') return appJson(405, { error: 'method not allowed' }, { allow: 'POST' });
@@ -83,19 +84,23 @@ export async function handleDeployRequest(request: Request, pathname: string, de
     const slug = body.slug;
     if (typeof slug !== 'string' || !isSiteSlug(slug)) fail(400, 'invalid slug');
     const now = (deps.now ?? Date.now)();
+    step = 'authorize';
     const deviceId = await authorize(request, deps, slug, route.action, now);
+    step = route.handle.name;
     return await route.handle({ deps, store: deps.store, now, slug, deviceId, body });
   } catch (err) {
     if (err instanceof HttpError) return appJson(err.status, err.body);
-    console.error(`deploy api: ${errorLabel(err)}`);
+    console.error(`deploy api: ${step}: ${errorLabel(err)}`);
     return appJson(500, { error: 'internal error' });
   }
 }
 
-// Never the message: a SyntaxError can quote the request body.
+// Never a SyntaxError message: it can quote the request body or a stored object.
 function errorLabel(err: unknown): string {
+  if (!(err instanceof Error)) return typeof err;
   if (err instanceof StoreError) return `${err.name} ${err.status}`;
-  return err instanceof Error ? err.constructor.name : typeof err;
+  if (err instanceof SyntaxError) return err.constructor.name;
+  return `${err.constructor.name}: ${err.message}`;
 }
 
 async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
