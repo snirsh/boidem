@@ -179,8 +179,11 @@ Content-Security-Policy: default-src 'none'; style-src 'sha256-…'; img-src 'se
   base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
-Cache-Control: public, max-age=0, s-maxage=60, stale-while-revalidate=300
+Cache-Control: public, max-age=0, s-maxage=60
 ```
+
+No `stale-while-revalidate`: it would let the CDN keep showing a site for minutes after it went
+private or unlisted.
 
 No script, no web font, one hashed `<style>`.
 

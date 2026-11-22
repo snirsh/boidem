@@ -4,8 +4,9 @@ export type CachePolicy = 'public' | 'home' | 'private' | 'none';
 
 const CACHE_CONTROL: Record<CachePolicy, string> = {
   public: 'public, max-age=0, must-revalidate, s-maxage=60',
-  // The CDN absorbs home traffic; a deploy shows up within about a minute plus the function's memo.
-  home: 'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+  // The CDN absorbs home traffic. No stale-while-revalidate: a site made private must leave / within the stated
+  // window (60 s here plus the function's 30 s memo), not linger as stale content.
+  home: 'public, max-age=0, s-maxage=60',
   private: 'private, no-store',
   none: 'no-store',
 };
