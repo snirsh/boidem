@@ -3,8 +3,6 @@ import { text } from 'node:stream/consumers';
 export type StoredObject = { body: ReadableStream<Uint8Array>; size: number };
 export type ObjectSource = { get(key: string): Promise<StoredObject | null> };
 
-// The write side, with R2's conditional-write semantics: ifNoneMatch '*' fails if the key exists, ifMatch fails
-// if the key is missing or its etag differs. Every successful write gives the object a new etag.
 export type Condition = { ifMatch: string } | { ifNoneMatch: '*' };
 export type ObjectStore = {
   get(key: string): Promise<(StoredObject & { etag: string }) | null>;

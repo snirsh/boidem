@@ -17,8 +17,8 @@ type Ticket = {
   slug: string;
   deployId: string;
   deviceId: string;
-  // Bitmap over manifest.blobs (sorted by hash): bit i set means blob i was missing at propose time.
-  missing: string;
+  // Bit i is set when manifest.blobs[i] was missing at propose time.
+  missingBitmap: string;
   visibility: Visibility | null;
   replace: Replace | null;
   exp: number;
@@ -32,6 +32,7 @@ export const STORAGE_LIMIT_BYTES = 5 * 1024 ** 3;
 const TICKET_SECONDS = 600;
 const STORE_CONCURRENCY = 8;
 const STATS_ATTEMPTS = 4;
+const POINTER_ATTEMPTS = 2;
 const HEX64 = /^[0-9a-f]{64}$/;
 const JSON_TYPE = /^application\/json\s*(;\s*charset=utf-8\s*)?$/i;
 const TOTAL_STATS_KEY = 'stats/total.json';
@@ -119,7 +120,6 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown>> 
   return body;
 }
 
-// Every failure is the same 401 so a caller can't tell which check it tripped.
 async function authorize(request: Request, deps: DeployDeps, slug: string, action: Action, now: number): Promise<string> {
   const token = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
   const deviceId = token && verifyToken(token, deps.masterKey, { slug, action }, now);
@@ -187,7 +187,7 @@ async function propose({ deps, store, now, slug, deviceId, body }: Ctx): Promise
     slug,
     deployId,
     deviceId,
-    missing: encodeBitmap(manifest.blobs, new Set(missing)),
+    missingBitmap: encodeBitmap(manifest.blobs, new Set(missing)),
     visibility,
     replace,
     exp: Math.floor(now / 1000) + TICKET_SECONDS,
@@ -202,7 +202,7 @@ async function finalize({ deps, store, now, slug, deviceId, body }: Ctx): Promis
     fail(400, 'invalid ticket');
   }
   const { deployId } = manifest;
-  const missing = decodeBitmap(manifest.blobs, ticket.missing);
+  const missing = decodeBitmap(manifest.blobs, ticket.missingBitmap);
 
   const results = await mapLimit(manifest.blobs, (blob) => verifyBlob(store, deployId, blob, missing.has(blob)));
   for (const r of results) if (r.kind === 'failed') fail(r.status, r.error, { sha256: r.sha256 });
@@ -254,7 +254,7 @@ function guardReplace(record: SlugRecord | null, replace: Replace | null): void 
 
 // One re-read on a lost race, then the replace guard decides against the new current. Never overwrites blindly.
 async function swapPointer(store: ObjectStore, slug: string, deployId: string, ticket: Ticket, nowIso: string): Promise<void> {
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < POINTER_ATTEMPTS; attempt++) {
     const current = await readSlug(store, slug);
     if (current?.record.current === deployId) return;
     guardReplace(current?.record ?? null, ticket.replace);
@@ -309,7 +309,7 @@ async function bump(store: ObjectStore, key: string, update: (c: Record<string, 
   throw new Error(`${key} kept changing under concurrent writes`);
 }
 
-// Indexing by the manifest's sorted blob list keeps the ticket at one bit per blob, so it fits the body cap.
+// One bit per blob keeps a 10,000-entry ticket inside the body cap.
 function encodeBitmap(blobs: Blob[], set: Set<Blob>): string {
   const bits = Buffer.alloc(Math.ceil(blobs.length / 8));
   blobs.forEach((blob, i) => {
@@ -333,7 +333,7 @@ function openTicket(masterKey: Buffer, sealed: unknown, now: number): Ticket | n
     typeof t.slug !== 'string' ||
     typeof t.deployId !== 'string' ||
     typeof t.deviceId !== 'string' ||
-    typeof t.missing !== 'string' ||
+    typeof t.missingBitmap !== 'string' ||
     !Number.isSafeInteger(t.exp) ||
     (t.exp as number) <= Math.floor(now / 1000)
   ) {

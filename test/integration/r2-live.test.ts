@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { r2Store } from '../../src/storage/r2.js';
 
-// Runs against a real S3-compatible endpoint (R2, MinIO) only when every variable below is set.
 const env = process.env;
 const endpoint = env.BOIDEM_IT_S3_ENDPOINT;
 const accessKeyId = env.BOIDEM_IT_S3_ACCESS_KEY_ID;

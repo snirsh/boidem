@@ -11,7 +11,7 @@ export default async function deploy(req: IncomingMessage, res: ServerResponse):
   const method = req.method ?? 'GET';
   const body = method === 'GET' || method === 'HEAD' ? null : (Readable.toWeb(req) as ReadableStream<Uint8Array>);
   // The URL is never read for routing or links; the raw path is passed separately and Host is not trusted.
-  // Node requires duplex for a stream body; @types/node's RequestInit does not declare it.
+  // The DOM lib's RequestInit lacks duplex, which Node requires for a stream body.
   const request = new Request(`${SITE_ORIGIN}/_b/api`, { method, headers, body, duplex: 'half' } as RequestInit);
   try {
     const response = await handleDeployRequest(request, (req.url ?? '/').split('?', 1)[0] ?? '/', deps);
