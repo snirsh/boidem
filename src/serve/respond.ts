@@ -10,7 +10,7 @@ const SITE_SECURITY = {
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };
-const APP_SECURITY = {
+export const APP_SECURITY = {
   'content-security-policy': "default-src 'none'; frame-ancestors 'none'",
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
