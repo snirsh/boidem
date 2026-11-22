@@ -7,16 +7,16 @@ export type HomeState = { kind: 'sites'; sites: ShowcaseSite[] } | { kind: 'unav
 
 // The attic palette and type of examples/hi. No web fonts: the page CSP allows no font source.
 const STYLE = [
-  ':root{color-scheme:light dark;--plaster:#eef0ea;--plaster-hi:#f8f9f5;--plaster-lo:#dfe4dc;--ink:#14222c;--ink-2:#3b4b56;--sun:#f0b429;--kraft:#d9c7a3;--box-ink:#14222c;--label:#f8f9f5;--shade:20 38 52;',
+  ':root{color-scheme:light dark;--plaster:#eef0ea;--plaster-hi:#f8f9f5;--plaster-lo:#dfe4dc;--ink:#14222c;--ink-2:#3b4b56;--sun:#f0b429;--kraft:#d9c7a3;--box-ink:#14222c;--label:#f8f9f5;--shade:20 38 52;--focus:#14222c;',
   '--display:Futura,"Futura PT","Century Gothic","Avenir Next",Avenir,"Trebuchet MS",sans-serif;--body:"Avenir Next",Avenir,"Segoe UI","Noto Sans",system-ui,sans-serif;',
   '--mono:ui-monospace,"SF Mono",Menlo,Consolas,"Liberation Mono",monospace;--gut:clamp(20px,5vw,56px)}',
-  '@media (prefers-color-scheme:dark){:root{--plaster:#0f1a21;--plaster-hi:#1a2932;--plaster-lo:#0a1217;--ink:#e9ece5;--ink-2:#a9b7bd;--sun:#f4bd3c;--kraft:#b39d70;--shade:0 0 0}}',
+  '@media (prefers-color-scheme:dark){:root{--plaster:#0f1a21;--plaster-hi:#1a2932;--plaster-lo:#0a1217;--ink:#e9ece5;--ink-2:#a9b7bd;--sun:#f4bd3c;--kraft:#b39d70;--shade:0 0 0;--focus:#f4bd3c}}',
   '*,*::before,*::after{box-sizing:border-box}',
   'html{background:var(--plaster);color:var(--ink)}',
   'body{margin:0;min-height:100vh;display:flex;flex-direction:column;font:1rem/1.55 var(--body);-webkit-font-smoothing:antialiased}',
   '::selection{background:var(--sun);color:var(--box-ink)}',
   'a{color:inherit;text-decoration-thickness:1px;text-underline-offset:.2em}',
-  ':focus-visible{outline:3px solid var(--sun);outline-offset:3px;border-radius:2px}',
+  ':focus-visible{outline:3px solid var(--focus);outline-offset:3px;border-radius:2px}',
   '.wrap{width:100%;max-width:1180px;margin:0 auto;padding:0 var(--gut)}',
   'header.wrap{padding-top:28px}',
   '.brand{display:inline-flex;align-items:center;gap:10px;min-height:44px;font:700 1.375rem/1 var(--display);letter-spacing:-.01em}',
@@ -35,7 +35,7 @@ const STYLE = [
   '.site h2 a::after{content:"";position:absolute;inset:-8px;border-radius:2px}',
   '.site:hover h2 a{text-decoration:underline}',
   '.site h2 a:focus-visible{outline:none}',
-  '.site h2 a:focus-visible::after{outline:3px solid var(--sun);outline-offset:4px}',
+  '.site h2 a:focus-visible::after{outline:3px solid var(--focus);outline-offset:4px}',
   '.desc{margin:8px 0 0;max-width:60ch;color:var(--ink-2);text-wrap:pretty;overflow-wrap:anywhere}',
   '.path{margin:12px 0 0;font:.875rem/1.4 var(--mono);color:var(--ink-2)}',
   // Fallback art: a kraft box on a shelf, labelled with the slug, like the boxes in the hi page's attic.

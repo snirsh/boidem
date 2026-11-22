@@ -126,6 +126,14 @@ describe('showcaseReader', () => {
     expect(slugsOf(await reader.read())).toStrictEqual(['hi', 'specimen']);
   });
 
+  it('falls back to the degraded state when every rebuild loses its write', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const store = memoryStore(SEED);
+    const contended: ObjectStore = { ...store, putJson: async () => 'precondition-failed' };
+    expect(await showcaseReader(contended, { now: () => NOW }).read()).toBeNull();
+    expect(store.calls.filter((c) => c === 'list slugs/')).toHaveLength(3);
+  });
+
   it('still serves the rebuilt showcase when writing the index fails', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     const store = memoryStore(SEED);
@@ -217,7 +225,7 @@ describe('finalize keeps the showcase current', () => {
   it('does not create a partial index when none exists yet', async () => {
     const store = memoryStore({ 'devices.json': DEVICES, ...SEED });
     await deploy({ masterKey: master, store, now: () => NOW }, 'fresh', { 'index.html': html('Fresh') }, { visibility: 'public' });
-    expect(store.read(INDEX_KEY)).toBeUndefined();
+    expect(read(store, INDEX_KEY)).toStrictEqual({ v: 1, stale: true });
     expect(slugsOf(await showcaseReader(store, { now: () => NOW }).read())).toStrictEqual(['fresh', 'hi', 'specimen']);
   });
 
@@ -241,8 +249,9 @@ describe('finalize keeps the showcase current', () => {
       raced = true;
       await deploy(deps, 'late', { 'index.html': html('Late') }, { visibility: 'public' });
     };
-    // The rebuild listed slugs before "late" existed; its write must lose to the finalize's.
-    expect(slugsOf(await reader.read())).not.toContain('late');
+    // The rebuild listed slugs before "late" existed; its write loses to the finalize's, and it reads again
+    // instead of serving the snapshot that lost.
+    expect(slugsOf(await reader.read())).toContain('late');
     expect(index().sites.map((s) => s.slug)).toContain('late');
   });
 
@@ -268,6 +277,30 @@ describe('finalize keeps the showcase current', () => {
     await deploy(deps, 'x', { 'index.html': html('Two') }, { replace: first.deployId });
     expect(index().sites.find((s) => s.slug === 'x')?.title).toBe('Three');
   });
+
+  it.each([['missing', undefined], ['stale', '{"v":1,"stale":true}']])(
+    'never republishes a site made private while a rebuild over a %s index was reading',
+    async (_, index) => {
+      const store = memoryStore({ 'devices.json': DEVICES, ...SEED, ...(index ? { [INDEX_KEY]: index } : {}) });
+      const deps = { masterKey: master, store, now: () => NOW };
+      const first = await deploy(deps, 'x', { 'index.html': html('Public') }, { visibility: 'public' });
+      // The rebuild reads x as public, then x goes private before the rebuild writes the index.
+      let raced = false;
+      const { get } = store;
+      store.get = async (key) => {
+        const object = await get(key);
+        if (!raced && key === 'slugs/x.json' && store.calls.includes('list slugs/')) {
+          raced = true;
+          await deploy(deps, 'x', { 'index.html': html('Private now') }, { replace: first.deployId, visibility: 'private' });
+        }
+        return object;
+      };
+      const served = await showcaseReader(store, { now: () => NOW }).read();
+      expect(slugsOf(served) ?? []).not.toContain('x');
+      store.get = get;
+      expect(slugsOf(await showcaseReader(store, { now: () => NOW }).read())).not.toContain('x');
+    },
+  );
 
   it('marks the index stale when it keeps changing, so the next read rebuilds it', async () => {
     const { store, deps } = await setup();

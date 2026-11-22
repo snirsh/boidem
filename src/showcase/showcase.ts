@@ -18,6 +18,7 @@ export const MEMO_MS = 30_000;
 export const REBUILD_MS = 60 * 60_000;
 export const MAX_SITES = 500;
 const INDEX_ATTEMPTS = 4;
+const REBUILD_ATTEMPTS = 3;
 const CONCURRENCY = 8;
 // Forces the next home read to rebuild. Safe to write unconditionally: the index holds nothing the slugs can't rebuild.
 const STALE_INDEX = '{"v":1,"stale":true}';
@@ -44,13 +45,15 @@ export async function updateShowcase(
   }
 }
 
-// Re-derives one slug's entry in an existing index. The index is read before the slug record, so the If-Match fails
+// Re-derives one slug's entry in the index. The index is read before the slug record, so the If-Match fails
 // whenever another writer got in between, and an older finalize can't overwrite a newer one's entry.
+// Every call writes the index, even one that is missing or stale: the new ETag makes any rebuild that started before
+// this slug changed lose its conditional write, so it can't publish what it read before the change.
 export async function refreshShowcase(store: ObjectStore, slug: string): Promise<void> {
   for (let attempt = 0; attempt < INDEX_ATTEMPTS; attempt++) {
     const index = await readIndex(store);
-    // Nothing to keep fresh: the next home read builds the index from the slugs.
-    if (index.kind !== 'ok') return;
+    // Never create a partial index; mark it for the next home read to build from the slugs.
+    if (index.kind !== 'ok') break;
     const record = await readRecord(store, slug);
     const entry = record && (await entryFor(store, slug, record));
     const others = index.showcase.sites.filter((site) => site.slug !== slug);
@@ -105,16 +108,23 @@ export function showcaseReader(store: ObjectStore, { now = Date.now }: { now?: (
 }
 
 async function readOrRebuild(store: ObjectStore, now: number): Promise<Showcase> {
-  const index = await readIndex(store);
-  if (index.kind === 'ok' && now - Date.parse(index.showcase.builtAt) < REBUILD_MS) return index.showcase;
-  const showcase = await buildShowcase(store, now);
-  try {
-    // A 412 means a finalize or another rebuild wrote after our read. Theirs saw at least what we saw, so ours is dropped.
-    await store.putJson(INDEX_KEY, indexJson(showcase), index.kind === 'missing' ? { ifNoneMatch: '*' } : { ifMatch: index.etag });
-  } catch (err) {
-    console.error(`showcase: writing the index: ${errorLabel(err)}`);
+  for (let attempt = 0; attempt < REBUILD_ATTEMPTS; attempt++) {
+    const index = await readIndex(store);
+    if (index.kind === 'ok' && now - Date.parse(index.showcase.builtAt) < REBUILD_MS) return index.showcase;
+    const showcase = await buildShowcase(store, now);
+    let written;
+    try {
+      written = await store.putJson(INDEX_KEY, indexJson(showcase), index.kind === 'missing' ? { ifNoneMatch: '*' } : { ifMatch: index.etag });
+    } catch (err) {
+      // Storage failed, but no writer was seen to win: the snapshot is as current as a fresh read.
+      console.error(`showcase: writing the index: ${errorLabel(err)}`);
+      return showcase;
+    }
+    // A 412 means a finalize wrote after our read, so our snapshot may show a site that has since gone private.
+    // Never serve it; read again.
+    if (written !== 'precondition-failed') return showcase;
   }
-  return showcase;
+  throw new Error('the showcase index kept changing during rebuilds');
 }
 
 async function readIndex(store: ObjectStore): Promise<IndexState> {
@@ -173,13 +183,14 @@ async function readHead(store: ObjectStore, sha256: string): Promise<string> {
     while (size < MAX_HEAD_BYTES) {
       const { done, value } = await reader.read();
       if (done) break;
-      chunks.push(value);
-      size += value.length;
+      const kept = value.subarray(0, MAX_HEAD_BYTES - size);
+      chunks.push(kept);
+      size += kept.length;
     }
   } finally {
     await reader.cancel();
   }
-  return new TextDecoder().decode(Buffer.concat(chunks).subarray(0, MAX_HEAD_BYTES));
+  return new TextDecoder().decode(Buffer.concat(chunks));
 }
 
 const ordered = (sites: ShowcaseSite[]): ShowcaseSite[] =>
