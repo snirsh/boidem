@@ -92,7 +92,7 @@
   function dustAmount() { return clamp(0.08 + sim.age / 34, 0, 1); }
   function isCorked() { return PHASES[sim.phase].corked; }
   // Drying paper curls; a revived page lies open.
-  function curlTarget() { return isCorked() ? lerp(1.55, 3.65, Math.pow(dryness(), 0.8)) : 1.62; }
+  function curlTarget() { return isCorked() ? lerp(1.55, 3.65, Math.pow(dryness(), 0.8)) : 0.42; }
   function lanternTarget() { return sim.phase === 'reviving' ? 1 : isCorked() ? 0 : 0.42; }
   sim.curl = curlTarget();
 
@@ -329,10 +329,10 @@
     parts.push(dust > 0.7 ? 'thick with dust' : dust > 0.35 ? 'dusty' : 'lightly dusted');
     if (sim.prints.length) parts.push('fingerprints on the glass');
     var s = parts.join(', ') + '. ';
-    s += sim.bulb.on ? 'A bare bulb under an enamel shade lights it from behind; a skylight throws a cool shaft across the bench. '
+    s += sim.bulb.on ? 'A bare bulb lights it from behind; a skylight throws a cool shaft across the bench. '
       : 'The lamp is off; only a skylight shaft reaches the bench. ';
     s += 'Inside, a tiny paper website floats in the fluid';
-    s += isCorked() ? (sim.day > 18 ? ', curled tight and faded.' : ', gently curled.') : ', opened flat and glowing like a lantern.';
+    s += isCorked() ? (sim.day > 18 ? ', curled tight and faded.' : ', gently curled.') : ', unfurled and glowing like a lantern.';
     if (sim.stamp === 'archived') s += ' The label is stamped archived.';
     return s + ' Day ' + Math.floor(sim.day) + ' of 30.';
   }
@@ -355,7 +355,7 @@
   /* ---------- sound: render one synthetic clip offline, play only after a gesture ---------- */
 
   var audio = (function () {
-    var clip = null, player = null, objectUrl = null, preparing = false;
+    var clip = null, player = null, objectUrl = null, preparing = false, unlocked = false, pendingUncork = false, sliceTimer = 0;
     var scheduled = [], costs = {};
 
     function envelope(gain, at, peak, attack, decay) {
@@ -364,7 +364,7 @@
       gain.gain.exponentialRampToValueAtTime(0.0001, at + attack + decay);
     }
 
-    function wav(buffer) {
+    function wav(buffer, done) {
       var samples = buffer.getChannelData(0), bytes = 44 + samples.length * 2;
       var out = new ArrayBuffer(bytes), view = new DataView(out), at = 0;
       function u16(v) { view.setUint16(at, v, true); at += 2; }
@@ -372,11 +372,16 @@
       function str(s) { for (var i = 0; i < s.length; i++) view.setUint8(at++, s.charCodeAt(i)); }
       str('RIFF'); u32(bytes - 8); str('WAVE'); str('fmt '); u32(16); u16(1); u16(1);
       u32(buffer.sampleRate); u32(buffer.sampleRate * 2); u16(2); u16(16); str('data'); u32(samples.length * 2);
-      for (var i = 0; i < samples.length; i++) {
-        var s = clamp(samples[i], -1, 1);
-        view.setInt16(at, s < 0 ? s * 32768 : s * 32767, true); at += 2;
+      function writeChunk(start) {
+        var end = Math.min(start + 4096, samples.length);
+        for (var i = start; i < end; i++) {
+          var s = clamp(samples[i], -1, 1);
+          view.setInt16(at, s < 0 ? s * 32768 : s * 32767, true); at += 2;
+        }
+        if (end < samples.length) { setTimeout(function () { writeChunk(end); }, 0); return; }
+        done(new Blob([out], { type: 'audio/wav' }));
       }
-      return new Blob([out], { type: 'audio/wav' });
+      writeChunk(0);
     }
 
     function renderClip() {
@@ -432,10 +437,15 @@
         }
         pop(.035); air(.075); ring(.055); knock(1.36, .8); knock(1.58, .35);
         ctx.startRendering().then(function (rendered) {
-          clip = wav(rendered); objectUrl = URL.createObjectURL(clip); player = new Audio(objectUrl); player.preload = 'auto';
-          player.volume = sim.muted ? 0 : 1; costs.renderMs = performance.now() - started; costs.bytes = clip.size;
-          preparing = false;
-        }).catch(function () { costs.renderFailed = true; preparing = false; });
+          wav(rendered, function (wave) {
+            try {
+              clip = wave; objectUrl = URL.createObjectURL(clip); player = new Audio(objectUrl); player.preload = 'auto';
+              player.muted = sim.muted; costs.renderMs = performance.now() - started; costs.bytes = clip.size;
+              preparing = false;
+              if (pendingUncork && unlocked && !sim.muted) playAll();
+            } catch (e) { costs.renderFailed = String(e); preparing = false; }
+          });
+        }).catch(function (e) { costs.renderFailed = String(e); preparing = false; });
       } catch (e) { costs.renderFailed = String(e); preparing = false; }
     }
 
@@ -443,17 +453,39 @@
       if ('requestIdleCallback' in window) requestIdleCallback(renderClip, { timeout: 1800 });
       else setTimeout(renderClip, 0);
     }
+    function playAll() {
+      if (!player || !unlocked || sim.muted) return;
+      try {
+        if (sliceTimer) { clearTimeout(sliceTimer); sliceTimer = 0; }
+        player.pause(); player.currentTime = 0; player.muted = false;
+        var playback = player.play();
+        if (playback && playback.catch) playback.catch(function (e) { costs.playFailed = String(e); });
+        scheduled.push('offline pop + air + glass ring + cork knocks');
+      } catch (e) { costs.playFailed = String(e); }
+    }
+    function playSlice(start, duration, name) {
+      if (!unlocked || sim.muted || !player) return;
+      try {
+        if (sliceTimer) { clearTimeout(sliceTimer); sliceTimer = 0; }
+        player.pause(); player.currentTime = start; player.muted = false;
+        var playback = player.play();
+        if (playback && playback.catch) playback.catch(function (e) { costs.playFailed = String(e); });
+        sliceTimer = setTimeout(function () { player.pause(); sliceTimer = 0; }, duration * 1000);
+        scheduled.push(name);
+      } catch (e) { costs.playFailed = String(e); }
+    }
 
     return {
       prepare: idlePrepare,
       uncork: function () {
-        if (sim.muted || !player) return;
-        try { player.pause(); player.currentTime = 0; player.volume = 1; player.play(); scheduled.push('offline pop + air + glass ring + cork knocks'); }
-        catch (e) { costs.playFailed = String(e); }
+        unlocked = true;
+        if (!player) { pendingUncork = true; return; }
+        pendingUncork = false;
+        playAll();
       },
-      recork: function () {},
-      click: function () {},
-      setMuted: function (m) { if (player) player.volume = m ? 0 : 1; },
+      recork: function () { playSlice(1.34, .42, 'two soft cork reseat knocks'); },
+      click: function () { playSlice(.005, .15, 'short lamp click'); },
+      setMuted: function (m) { if (player) player.muted = m; },
       info: function () {
         return { state: !player ? (preparing ? 'preparing' : 'none') : player.paused ? 'ready' : 'playing',
           prepared: !!clip, scheduled: scheduled.slice(), costs: Object.assign({}, costs) };
@@ -493,7 +525,7 @@
     // Fit the jar and its cork by height, or by width on narrow frames.
     var dist = Math.max(3.0 / (0.6 * 2 * tv), 2.0 / (0.7 * 2 * tv * aspect));
     // Wide frames: the jar sits right of centre, under the lamp's light.
-    var offX = aspect > 1.2 ? Math.min(0.3, 0.12 + (aspect - 1.2) * 0.12) : 0.1;
+    var offX = aspect > 1.2 ? Math.min(0.36, 0.275 + (aspect - 1.2) * 0.125) : 0.1;
     var offY = tall ? 0.14 : 0.13;
     var target = [-offX * 2 * dist * tv * aspect * 0.5, 1.42 + offY * 2 * dist * tv * 0.5, 0];
     var cp = Math.cos(sim.pitch);
@@ -564,7 +596,7 @@
   }
 
   function hitBulb(fs, ro, rd) {
-    // Generous: the shade and bulb together, as a sphere a finger can find.
+    // Generous: the bulb and its small socket are easy to select.
     var oc = sub(ro, fs.bulb), b = dot(oc, rd), c = dot(oc, oc) - 0.6 * 0.6;
     return b * b - c > 0 ? -b - Math.sqrt(b * b - c) : -1;
   }
@@ -709,9 +741,6 @@
     c.fillStyle = 'rgba(241,231,210,.8)'; c.font = '12px ' + TYPE;
     c.fillText('A SMALL PLACE TO TAKE ROOT', pad + 22, 225);
     var sx = W - pad - 74, sy = 163;
-    c.fillStyle = 'rgba(52,43,31,.2)'; c.beginPath(); c.ellipse(sx + 2, sy + 43, 53, 10, 0, 0, Math.PI * 2); c.fill();
-    c.fillStyle = gold; c.beginPath(); c.arc(sx, sy, 43, 0, Math.PI * 2); c.fill();
-    c.fillStyle = '#d5c28e'; c.beginPath(); c.arc(sx - 11, sy - 12, 29, 0, Math.PI * 2); c.fill();
     c.strokeStyle = ink; c.lineWidth = 3; c.beginPath();
     c.moveTo(sx - 26, sy + 38); c.quadraticCurveTo(sx - 17, sy + 3, sx - 6, sy - 2);
     c.moveTo(sx + 5, sy + 39); c.quadraticCurveTo(sx + 10, sy + 6, sx + 24, sy - 7); c.stroke();
@@ -781,7 +810,7 @@ float encD(float d){return log2(1.+clamp(d,0.,64.))/log2(65.);}
 float decD(float d){return exp2(clamp(d,0.,1.)*log2(65.))-1.;}
 #endif
 
-// The pendant: light leaves through the shade's mouth; a little spills past its lip.
+// A naked warm bulb with only a small ceramic socket at the cord.
 vec3 bulbAt(vec3 p,out vec3 l){
   vec3 v=uBulb-p; float d2=dot(v,v); l=v*inversesqrt(d2);
   float c=dot(-l,uBulbAx);
@@ -846,12 +875,12 @@ vec3 cork(vec3 p,vec3 n,vec3 rd){
   vec3 alb=mix(vec3(.42,.27,.15),vec3(.62,.45,.28),fbm(q*1.7));
   alb*=1.-pits*.45;
   float top=smoothstep(.6,.95,dot(n,vec3(0,1,0)));
-  alb=mix(alb,vec3(.55,.52,.47),top*uDust*.7*(.6+.4*vn(q*5.)));
+  alb=mix(alb,vec3(.34,.27,.19),top*uDust*.42*(.6+.4*vn(q*5.)));
   vec3 l, ll; vec3 Lb=bulbAt(p,l), Ll=lanternAt(p,ll);
   vec3 L=Lb*max(dot(n,l),0.)+Ll*max(dot(n,ll),0.)+FILLC*max(dot(n,FDIR),0.)*1.2
         +SKYC*uSky*shaftAt(p)*max(dot(n,SKYD),0.)+AMB*3.;
   float rim=pow(1.-max(dot(n,-rd),0.),3.);
-  return alb*L+Lb*.08*rim;
+  return alb*min(L,vec3(.9))+Lb*.025*rim;
 }
 
 // Light from L reaching bench point p past the cork and through the jar, with a focused caustic.
@@ -884,7 +913,8 @@ vec3 lightAt(vec3 p,vec3 L){
       vec2 q=vec2(s*sideSign*3.,pc.y*2.2)+uSlosh*14.;
       float tt=uTime*(.35+.6*uRipple);
       float w=vn(q*2.6+vec2(tt*.6,-tt*.3))+vn(q*3.3-vec2(tt*.5,tt*.4)+5.);
-      web=pow(clamp(1.-abs(w-1.),0.,1.),7.)*2.6;
+      float ridge=abs(vn(q*1.7+vec2(-tt*.21,tt*.31)+8.)-w*.5);
+      web=exp(-ridge*13.)*(.35+.65*vn(q*1.3+tt*.18))*3.8;
     }
     vec3 lt=tint*(.4+(focus*(1.-uDry*.5)+web*(1.-uDry*.4))*fall);
     tr=mix(tr,tr*lt,wet);
@@ -926,11 +956,8 @@ vec3 bench(vec3 p,vec3 rd,float dist){
   vec3 ll; vec3 Ll=lanternAt(p,ll)*max(ll.y,0.)*(dj>0.?1.:.3);
   float sh=shaftAt(p);
   vec3 col=alb*(Lb*T+Ll+SKYC*uSky*sh*SKYD.y+(FILLC*FDIR.y+AMB)*ao)*ao;
-  float rr=length(p.xz-uJP.xz);
-  float pool=smoothstep(.9,1.08,rr)*(1.-smoothstep(1.45,1.75,rr));
-  float web=sin((p.x+p.z)*7.+uTime*.7)*sin((p.x-p.z)*9.-uTime*.48);
-  float caustic=pow(clamp(.5+.5*web,0.,1.),5.);
-  col+=vec3(1.,.47,.18)*pool*caustic*(.02+.1*uPow)*uCaus;
+  // Caustics come from lightAt's noise web where the bulb's rays pass through
+  // the jar; a second screen-aligned pattern here made a dotted lattice.
   vec3 r=reflect(rd,vec3(0,1,0));
   float fr=.025+.5*pow(1.-max(-rd.y,0.),5.);
   vec3 sheen=env(r)*fr*.5+uBulbC*T*pow(max(dot(r,l),0.),40.)*.06/(dot(uBulb-p,uBulb-p)*.1+1.);
@@ -951,6 +978,11 @@ vec3 wall(vec3 p){
   vec3 alb=mix(vec3(.05,.033,.022),vec3(.13,.085,.052),g*.7+tone*.4);
   float gap=smoothstep(.035,.0,min(fx,1.-fx));
   alb*=1.-.85*gap;
+  float rail=smoothstep(.115,.075,abs(p.y-2.08));
+  float railSeam=1.-smoothstep(.008,.022,abs(abs(p.y-2.08)-.092));
+  vec3 railWood=vec3(.18,.092,.045)*(.84+.16*fbm(vec2(p.x*7.,p.y*6.)));
+  alb=mix(alb,railWood,rail);
+  alb+=railSeam*vec3(.035,.018,.008);
   float knot=smoothstep(.12,.0,length(vec2((fx-.5)*bw,(p.y-(1.+tone*3.))*.6)))*step(.55,tone);
   alb*=1.-.5*knot;
   float beamA=smoothstep(.22,.12,abs(p.y+abs(p.x)-(RIDGE-.78)));
@@ -963,7 +995,9 @@ vec3 wall(vec3 p){
   vec3 ll; vec3 Ll=lanternAt(p,ll)*max(ll.z,0.);
   float sh=shaftAt(p)*max(SKYD.z,0.);
   float base=smoothstep(.0,.5,p.y);
-  return alb*(Lb+Ll+SKYC*uSky*sh+(FILLC*.4+AMB)*(.5+.5*base));
+  float railLine=exp(-pow((p.y-1.99)/.012,2.));
+  return alb*(Lb+Ll+SKYC*uSky*sh+(FILLC*.4+AMB)*(.5+.5*base))+
+    railLine*vec3(.10,.057,.026)*(.28+uPow*.18);
 }
 vec3 roof(vec3 p,vec3 n,bool right){
   float sl=(p.y)*1.41421;
@@ -996,9 +1030,9 @@ float segDist(vec3 ro,vec3 rd,vec3 a,vec3 b,out float t){
 float pendant(vec3 ro,vec3 rd,out vec3 n,out int kind){
   vec3 a=uBulbAx; vec3 S0=uBulb-a*.27;
   float best=1e9; kind=0; n=vec3(0,1,0);
-  vec3 oc=ro-uBulb; float b=dot(oc,rd), c=dot(oc,oc)-.0144, h=b*b-c;
+  vec3 oc=ro-uBulb; float b=dot(oc,rd), c=dot(oc,oc)-.017, h=b*b-c;
   if(h>0.){ float t=-b-sqrt(h); if(t>0.){best=t;kind=3;n=normalize(oc+rd*t);} }
-  const float R0=.1, R1=.48, HH=.34; float k=(R1-R0)/HH;
+  const float R0=.055, R1=.09, HH=.16; float k=(R1-R0)/HH;
   vec3 w=ro-S0; float ho=dot(w,a), hd=dot(rd,a);
   vec3 qo=w-a*ho, qd=rd-a*hd;
   float rr=R0+k*ho;
@@ -1039,11 +1073,8 @@ vec3 room(vec3 ro,vec3 rd,out float tHit){
   else if(id==8){
     if(pk==3){ float core=pow(max(dot(pn,-rd),0.),3.);
       col=uBulbC*(.45+2.2*core)+env(reflect(rd,pn))*.08+vec3(.02,.018,.016); }
-    else if(pk==2){ float hh=dot(p-(uBulb-uBulbAx*.27),uBulbAx);
-      col=vec3(.95,.9,.8)*uBulbC*.2*(1.2-hh*1.6)+vec3(.02); }
-    else { vec3 alb=vec3(.025,.05,.042); vec3 r=reflect(rd,pn); float fr=.06+.94*pow(1.-max(dot(-rd,pn),0.),5.);
-      col=alb*(FILLC*max(dot(pn,FDIR),0.)*2.+AMB*4.)+env(r)*fr*.6;
-      float lip=smoothstep(.31,.34,dot(p-(uBulb-uBulbAx*.27),uBulbAx)); col+=uBulbC*.06*lip; }
+    else { vec3 alb=vec3(.12,.073,.032); vec3 l; vec3 Lb=bulbAt(p,l); vec3 r=reflect(rd,pn); float fr=.06+.94*pow(1.-max(dot(-rd,pn),0.),5.);
+      col=alb*(Lb*.32+FILLC*max(dot(pn,FDIR),0.)*1.2+AMB*4.)+env(r)*fr*.24; }
   }
   else col=vec3(.003,.002,.002);
   // The flex: a thin dark cord up to the beam, anti-aliased by its pixel footprint.
@@ -1078,16 +1109,21 @@ vec3 behind(vec3 pw,vec3 dw,vec3 wallN,float thickness){
   vec2 uv=.5+.5*vec2(cv.x/(cv.z*uTv*uRes.x/uRes.y),cv.y/(cv.z*uTv));
   vec2 uv0=gl_FragCoord.xy/uRes, off=uv-uv0;
   vec2 ncam=vec2(dot(wallN,uCamM[0]),dot(wallN,uCamM[1]));
-  float silhouette=1.-abs(dot(normalize(dw),normalize(wallN)));
-  float bendStrength=.42+1.65*thickness+.7*silhouette;
-  vec2 normalBend=ncam*vec2(1./(cv.z*uTv*uRes.x/uRes.y),1./(cv.z*uTv))*bendStrength;
-  vec2 raw=uv0+off*2.25+normalBend;
+  float wallN2=dot(wallN,wallN);
+  float silhouette=0.;
+  vec2 normalBend=vec2(0.);
+  if(wallN2>1e-8){
+    silhouette=1.-abs(dot(normalize(dw),wallN*inversesqrt(wallN2)));
+    float bendStrength=1.1+2.9*thickness+2.0*silhouette;
+    normalBend=ncam*vec2(1./(cv.z*uTv*uRes.x/uRes.y),1./(cv.z*uTv))*bendStrength;
+  }
+  vec2 raw=uv0+off*3.2+normalBend;
   vec2 refracted=clamp(raw,vec2(.001),vec2(.999));
   float edgeRoom=min(min(raw.x,1.-raw.x),min(raw.y,1.-raw.y));
   float validSample=smoothstep(-.018,.035,edgeRoom);
-  vec3 c=vec3(dec(texture(uRoom,clamp(uv0+off*2.25+normalBend*1.12,vec2(.001),vec2(.999))).rgb).r,
+  vec3 c=vec3(dec(texture(uRoom,clamp(uv0+off*3.2+normalBend*1.12,vec2(.001),vec2(.999))).rgb).r,
               dec(texture(uRoom,refracted).rgb).g,
-              dec(texture(uRoom,clamp(uv0+off*2.25+normalBend*.88,vec2(.001),vec2(.999))).rgb).b);
+              dec(texture(uRoom,clamp(uv0+off*3.2+normalBend*.88,vec2(.001),vec2(.999))).rgb).b);
   vec2 e=min(uv,1.-uv); float inside=smoothstep(0.,.02,min(e.x,e.y));
   return mix(env(dw),c,inside*validSample);
 }
@@ -1161,7 +1197,7 @@ vec4 sheet(vec3 o,vec3 d,mat3 L2W,out float t){
     vec3 trans=Lb*max(-ndl,0.)*.20*transTint*(.78+fibre)*(1.-dryHere*.42);
     vec3 lit=Lb*max(ndl,0.)*.22+FILLC*.56+AMB*2.5+vec3(.025,.018,.012)*(1.-uDry);
     vec3 outc=col*lit+trans*(back?1.:.62);
-    float lan=uGlow*.08+uLantern*.48;
+    float lan=uGlow*.08+uLantern*.75;
     outc+=desat(through,dryHere)*vec3(1.,.68,.37)*lan*(back?.58:1.)*(1.-dryHere*.7);
     outc*=mix(vec3(1),vec3(1.,.86,.55),sub*(1.-uDry)*.4);
     return vec4(outc,alpha);
@@ -1220,7 +1256,10 @@ vec3 jar(vec3 ro,vec3 rd,inout float depth,out bool hit){
                   +SKYC*uSky*shaftAt(pw)*max(dot(nw,SKYD),0.);
         float edge=smoothstep(.0,.03,min(min(luv.x,1.-luv.x),min(luv.y,1.-luv.y)));
         float facing=max(dot(-d,n),0.);
-        vec3 lc=tex*light*(.85+.15*edge)*(.6+.4*facing);
+        vec3 lc=tex*light*(.82+.18*edge)*(.3+.7*pow(facing,1.55));
+        float wrapSheen=exp(-pow((luv.x-.09)/.035,2.))*.16+exp(-pow((luv.x-.91)/.035,2.))*.1;
+        wrapSheen+=exp(-pow((luv.y-.08)/.028,2.))*.045;
+        lc+=vec3(.85,.67,.43)*wrapSheen*(.4+uPow*.35);
         // Thin paper on glass: the lit fluid behind it glows through, the ink holds it back.
         float wetBehind=smoothstep(.04,-.04,p.y-uFill);
         vec3 glowBehind=vec3(1.,.6,.24)*(dot(Lb,vec3(.33))*.2+uGlow*.05+uLantern*.5)*wetBehind+Lb*.03;
@@ -1251,7 +1290,12 @@ vec3 jar(vec3 ro,vec3 rd,inout float depth,out bool hit){
     float rim=pow(1.-cosi,3.)*smoothstep(-.4,.5,dot(nw,lb));
     col+=thr*Lb*rim*.48*vec3(1.,.64,.34);
     thr*=1.-F;
-    vec3 dl=Lb*max(dot(nw,lb),0.)*.06+FILLC*.3+AMB;
+    vec3 worldP=uJP+L2W*p;
+    vec3 rimDir=normalize(uJP+vec3(-3.0,2.6,-3.2)-worldP);
+    float warmRim=pow(max(dot(nw,rimDir),0.),2.2)*smoothstep(.15,.55,uPow);
+    float coolFill=max(dot(nw,FDIR),0.);
+    col+=thr*(vec3(1.,.47,.22)*warmRim*.24*uPow+vec3(.22,.48,.78)*coolFill*.14);
+    vec3 dl=Lb*max(dot(nw,lb),0.)*.06+FILLC*(.3+coolFill*1.4)+AMB;
     col+=thr*(dust*dust*.9+dust*.25+spk*.8)*(dl+vec3(.02,.018,.015));
     col+=thr*(pm*.75+area*.25)*(dl*1.5+vec3(.02,.018,.015))*(.6+.4*F*8.); thr*=1.-pm*.15;
     thr*=(1.-dust*.5)*mix(vec3(1),vec3(.92,.82,.58),glue*.6);
@@ -1307,7 +1351,7 @@ vec3 jar(vec3 ro,vec3 rd,inout float depth,out bool hit){
         thr*=exp(-sig*tm);
         vec3 mid=uJP+L2W*(seg0+d*tm*.5); vec3 l; vec3 Lb=bulbAt(mid,l);
         // Amber in-scatter: lamp light caught in the fluid, plus the page's own glow.
-        col+=thr*vec3(1.,.55,.18)*(Lb*.14+uGlow*.03+uLantern*.2)*tm;
+        col+=thr*vec3(1.,.55,.18)*(Lb*.14+uGlow*.03+uLantern*.06)*tm;
         float sp=0.;
         for(int k=0;k<3;k++){ vec3 s=seg0+d*tm*(float(k)+.5)/3.; float ang=atan(s.z,s.x)+uSwirlA*(1.4-length(s.xz));
           float rr=length(s.xz); float v=vn(vec2(ang*7.,s.y*9.-uSwirlA*.6)+rr*13.); sp+=smoothstep(.86,.97,v); }
@@ -1539,7 +1583,7 @@ void main(){
   var rafId = 0, lastT = 0;
   var heroTimer = 0;
   var heroPending = !reduced;
-  var intervals = [], goodRuns = 0;
+  var intervals = [], renderTimes = [], goodRuns = 0, saw60Hz = false, lastRenderMs = 0, medianRenderMs = 0;
   var ready = false;
   var lastFs = null;
   var pinned = false;
@@ -1548,12 +1592,13 @@ void main(){
     root.dataset.render = 'still';
     canvas.hidden = true;
     var img = doc.getElementById('still');
-    img.alt = 'A still render of a thick glass jar on an attic workbench, corked, lit from behind by a bulb under an enamel shade, a curled paper website floating in amber fluid behind its label.';
+    img.alt = 'A still render of a corked glass jar on an attic workbench, with a paper website suspended in amber fluid.';
     img.src = img.getAttribute('data-src');
     img.hidden = false;
     doc.getElementById('still-note').hidden = false;
     scene.setAttribute('aria-label', img.alt + ' WebGL2 is unavailable, so the jar cannot be turned or uncorked here.');
     uncorkBtn.disabled = true;
+    muteBtn.disabled = true;
     var done = function () { root.dataset.ready = '1'; };
     if (img.complete) done(); else { img.onload = done; img.onerror = done; }
   }
@@ -1595,9 +1640,9 @@ void main(){
     var info = gl.getExtension('WEBGL_debug_renderer_info');
     rendererName = info ? gl.getParameter(info.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     if (/SwiftShader/i.test(rendererName)) {
-      // This is an emulator path, not a phone GPU: start at its safe budget
-      // instead of spending several seconds measuring frames that will be dropped.
-      level = LEVELS.length - 1;
+      // Touch the complete post chain before ready; frame-time samples can then
+      // step down without a first-use shader stall during an interaction.
+      level = 0;
       minScale = 0.22;
       baseScale = scale = minScale;
     }
@@ -1629,20 +1674,27 @@ void main(){
     gl.bindVertexArray(gl.createVertexArray());
 
     var list = Object.keys(P).map(function (k) { return P[k]; });
-    var finishLink = function () {
-      for (var i = 0; i < list.length; i++) {
-        if (!gl.getProgramParameter(list[i].p, gl.LINK_STATUS)) {
-          console.warn('specimen: shader failed', gl.getShaderInfoLog(list[i].vs), gl.getShaderInfoLog(list[i].fs), gl.getProgramInfoLog(list[i].p));
+    var finishLink = function (index) {
+      if (index < list.length) {
+        var pr = list[index];
+        if (!gl.getProgramParameter(pr.p, gl.LINK_STATUS)) {
+          console.warn('specimen: shader failed', gl.getShaderInfoLog(pr.vs), gl.getShaderInfoLog(pr.fs), gl.getProgramInfoLog(pr.p));
           showStill();
           return;
         }
+        // A shader status query can synchronize with SwiftShader. Yield between
+        // programs so checking the complete set cannot become a long task.
+        setTimeout(function () { finishLink(index + 1); }, 0);
+        return;
       }
       ready = true;
+      lastLabel = lastStatus = '';
       root.dataset.render = 'webgl';
       canvas.hidden = false;
       doc.getElementById('still').hidden = true;
       doc.getElementById('still-note').hidden = true;
       uncorkBtn.disabled = false;
+      muteBtn.disabled = false;
       syncDom();
       resize();
       wake();
@@ -1659,10 +1711,10 @@ void main(){
         for (var i = 0; i < list.length; i++) {
           if (!gl.getProgramParameter(list[i].p, par.COMPLETION_STATUS_KHR)) { setTimeout(poll, 16); return; }
         }
-        finishLink();
+        finishLink(0);
       };
       poll();
-    } else finishLink();
+    } else finishLink(0);
     return true;
   }
 
@@ -1725,34 +1777,43 @@ void main(){
     if (gl && ready) allocate(w, h);
   }
 
-  // The scene shaders share one set of uniforms; this is the frame's set.
+  // Reuse the descriptors and typed fingerprint buffer across rendered frames.
+  var uniformCache = null, printCache = new Float32Array(32);
   function frameUniforms(fs, w, h) {
-    var dry = dryness(), B = sim.bulb, L = LEVELS[level];
-    var warm = B.warm, pw = B.power;
-    // A cold filament glows deep orange; at full heat, a warm 2700 K.
-    var col = [lerp(1.0, 1.0, warm), lerp(0.32, 0.64, warm), lerp(0.08, 0.33, warm)];
+    var dry = dryness(), B = sim.bulb, L = LEVELS[level], warm = B.warm, pw = B.power;
     var I = 21 * pw * lerp(0.55, 1, warm);
-    var pr = new Float32Array(32);
+    if (!uniformCache) {
+      uniformCache = {
+        uRes: ['2f', 0, 0], uCam: ['3fv', null], uCamM: ['m3', null], uTv: ['1f', 0],
+        uJW2L: ['m3', null], uJP: ['3fv', null], uCA: ['3fv', null], uCB: ['3fv', null],
+        uFill: ['1f', 0], uDry: ['1f', 0], uDust: ['1f', 0], uGlow: ['1f', 0], uWear: ['1f', 0],
+        uTime: ['1f', 0], uSwirl: ['1f', 0], uSwirlA: ['1f', 0], uRipple: ['1f', 0],
+        uLift: ['1f', 0], uCorkSeat: ['1f', 0], uFocus: ['1f', 0], uCurl: ['1f', 0], uLantern: ['1f', 0],
+        uCaus: ['1f', 0], uSky: ['1f', 0], uPow: ['1f', 0], uRise: ['1f', 0], uDof: ['1f', 0],
+        uSlosh: ['2f', 0, 0], uBulb: ['3fv', null], uBulbAx: ['3fv', null],
+        uBulbC: ['3f', 0, 0, 0], uPivot: ['3fv', ROOM.PIVOT], uPr: ['4fv', printCache], uPrN: ['1i', 0]
+      };
+    }
+    var U = uniformCache;
+    U.uRes[1] = w; U.uRes[2] = h; U.uCam[1] = fs.cam; U.uCamM[1] = fs.camM; U.uTv[1] = fs.tv;
+    U.uJW2L[1] = fs.jw2l; U.uJP[1] = fs.jarP; U.uCA[1] = fs.cork.a; U.uCB[1] = fs.cork.b;
+    U.uFill[1] = fillFor(sim.day); U.uDry[1] = dry; U.uDust[1] = dustAmount();
+    U.uGlow[1] = 0.9 * (1 - dry) + 0.04; U.uWear[1] = clamp(0.25 + sim.age / 40, 0, 1);
+    U.uTime[1] = sim.time; U.uSwirl[1] = sim.swirl; U.uSwirlA[1] = sim.swirlA; U.uRipple[1] = sim.ripple;
+    U.uLift[1] = sim.lift.x * 0.55; U.uCorkSeat[1] = sim.phase === 'sealed' ? G.H - G.CORK_IN : 99;
+    U.uFocus[1] = fs.focus; U.uCurl[1] = sim.curl; U.uLantern[1] = sim.lantern;
+    U.uCaus[1] = L.caustics ? 1 : 0; U.uSky[1] = lerp(0.22, 1, smooth(pw)); U.uPow[1] = pw;
+    U.uRise[1] = sim.riseT; U.uDof[1] = L.dof ? 1 : 0;
+    U.uSlosh[1] = sim.slosh.x; U.uSlosh[2] = sim.slosh.z;
+    U.uBulb[1] = fs.bulb; U.uBulbAx[1] = fs.bulbAx;
+    U.uBulbC[1] = I; U.uBulbC[2] = (0.32 + 0.32 * warm) * I; U.uBulbC[3] = (0.08 + 0.25 * warm) * I;
+    printCache.fill(0);
     for (var i = 0; i < sim.prints.length; i++) {
       var p = sim.prints[i];
-      pr[i * 4] = p.th; pr[i * 4 + 1] = p.y; pr[i * 4 + 2] = p.ang; pr[i * 4 + 3] = p.str;
+      printCache[i * 4] = p.th; printCache[i * 4 + 1] = p.y; printCache[i * 4 + 2] = p.ang; printCache[i * 4 + 3] = p.str;
     }
-    var S = fs.bulbAx;
-    return {
-      uRes: ['2f', w, h], uCam: ['3fv', fs.cam], uCamM: ['m3', fs.camM], uTv: ['1f', fs.tv],
-      uJW2L: ['m3', fs.jw2l], uJP: ['3fv', fs.jarP], uCA: ['3fv', fs.cork.a], uCB: ['3fv', fs.cork.b],
-      uFill: ['1f', fillFor(sim.day)], uDry: ['1f', dry], uDust: ['1f', dustAmount()],
-      uGlow: ['1f', 0.9 * (1 - dry) + 0.04], uWear: ['1f', clamp(0.25 + sim.age / 40, 0, 1)],
-      uTime: ['1f', sim.time], uSwirl: ['1f', sim.swirl], uSwirlA: ['1f', sim.swirlA], uRipple: ['1f', sim.ripple],
-      uLift: ['1f', sim.lift.x * 0.55], uCorkSeat: ['1f', sim.phase === 'sealed' ? G.H - G.CORK_IN : 99],
-      uFocus: ['1f', fs.focus], uCurl: ['1f', sim.curl], uLantern: ['1f', sim.lantern],
-      uCaus: ['1f', L.caustics ? 1 : 0], uSky: ['1f', lerp(0.22, 1, smooth(pw))], uPow: ['1f', pw],
-      uRise: ['1f', sim.riseT], uDof: ['1f', L.dof ? 1 : 0],
-      uSlosh: ['2f', sim.slosh.x, sim.slosh.z],
-      uBulb: ['3fv', fs.bulb], uBulbAx: ['3fv', S], uBulbC: ['3f', col[0] * I, col[1] * I, col[2] * I],
-      uPivot: ['3fv', ROOM.PIVOT],
-      uPr: ['4fv', pr], uPrN: ['1i', sim.prints.length]
-    };
+    U.uPrN[1] = sim.prints.length;
+    return U;
   }
   function setUniforms(pr, U) {
     for (var k in U) {
@@ -1865,9 +1926,11 @@ void main(){
     var dt = moving ? Math.min((now - lastT) / 1000, 0.1) : 1 / 60;
     step(dt);
     sizeCanvas();
+    var drawStarted = performance.now();
     render();
+    lastRenderMs = performance.now() - drawStarted;
     var anim = animating();
-    if (moving && anim && !pinned) adapt(dt);
+    if (moving && anim && !pinned) adapt(dt, lastRenderMs);
     syncDom();
     if (visible && onscreen && animating()) {
       lastT = now;
@@ -1875,20 +1938,27 @@ void main(){
     } else { lastT = 0; rafId = 0; }
   }
 
-  // Step down the ladder when frames run long; climb back only after a sustained run of fast frames.
-  function adapt(dt) {
+  // Use cadence spread to distinguish a display cap from an overloaded renderer.
+  function adapt(dt, renderMs) {
     intervals.push(dt);
+    renderTimes.push(renderMs);
     if (intervals.length < 30) return;
     var sorted = intervals.slice().sort(function (a, b) { return a - b; });
+    var sortedRender = renderTimes.slice().sort(function (a, b) { return a - b; });
     var med = sorted[15];
+    var spread = sorted[26] - sorted[3];
+    medianRenderMs = sortedRender[15];
     intervals.length = 0;
-    // A steady 30 Hz browser cadence is usually a display cap, not a GPU stall.
-    if (med > 0.028 && med < 0.038 && sorted[26] - sorted[3] < 0.0045) { goodRuns = 0; return; }
-    if (med > 0.0185) {
+    renderTimes.length = 0;
+    if (med > .010 && med < .023) saw60Hz = true;
+    // Exempt a clean display-capped 30 Hz only if 60 Hz has never been seen
+    // and the renderer itself still fits the frame budget.
+    if (!saw60Hz && med > .028 && med < .038 && spread < .0045 && medianRenderMs < 17.5) { goodRuns = 0; return; }
+    if (med > 0.0185 || medianRenderMs > 18.5) {
       goodRuns = 0;
       if (level < LEVELS.length - 1) level++;
       else if (scale > minScale) scale = Math.max(minScale, scale * 0.85);
-    } else if (med < 0.0135) {
+    } else if (med < 0.0175 && spread < .005 && medianRenderMs < 17.5) {
       if (++goodRuns >= 4) {
         goodRuns = 0;
         if (scale < baseScale) scale = Math.min(baseScale, scale / 0.85);
@@ -2010,7 +2080,7 @@ void main(){
     }
     else if (k === 'u' || k === 'U' || k === 'Enter') toggleCork();
     else if (k === 'b' || k === 'B') { if (!e.repeat) switchBulb(!sim.bulb.on, 0.35); }
-    else if (k === 'm' || k === 'M') setMuted(!sim.muted);
+    else if ((k === 'm' || k === 'M') && root.dataset.render !== 'still') setMuted(!sim.muted);
     else if (k === ']') scrub(1);
     else if (k === '[') scrub(-1);
     else used = false;
@@ -2032,7 +2102,7 @@ void main(){
   doc.addEventListener('keydown', function (e) {
     if (e.target === scene || e.metaKey || e.ctrlKey || e.altKey) return;
     if (e.target && (e.target.tagName === 'BUTTON' || e.target.tagName === 'A') && (e.key === 'Enter' || e.key === ' ')) return;
-    if (e.key === 'm' || e.key === 'M') setMuted(!sim.muted);
+    if ((e.key === 'm' || e.key === 'M') && root.dataset.render !== 'still') setMuted(!sim.muted);
   });
 
   /* ---------- lifecycle ---------- */
@@ -2054,7 +2124,11 @@ void main(){
   canvas.addEventListener('webglcontextlost', function (e) {
     e.preventDefault();
     ready = false;
-    if (rafId) cancelAnimationFrame(rafId);
+    if (rafId > 0) cancelAnimationFrame(rafId);
+    rafId = 0;
+    lastT = 0;
+    ptr = null;
+    sim.dragging = false;
     if (heroTimer) clearTimeout(heroTimer);
     if (clockTimer) clearTimeout(clockTimer);
     P = {}; T.room = T.scene = null; T.down = []; T.up = [];
@@ -2076,12 +2150,13 @@ void main(){
         bulb: { on: sim.bulb.on, power: sim.bulb.power, swing: Math.hypot(sim.bulb.ax, sim.bulb.az) },
         curl: sim.curl, lantern: sim.lantern, settled: !heroPending && !animating(),
         reducedMotion: reduced, renderScale: scale, baseScale: baseScale, dpr: dpr, effectiveDpr: dpr * scale,
-        quality: LEVELS[level].name, hdr: hdr, frames: frames,
+        quality: LEVELS[level].name, hdr: hdr, frames: frames, saw60Hz: saw60Hz,
+        lastRenderMs: lastRenderMs, medianRenderMs: medianRenderMs,
         webgl: root.dataset.render === 'webgl', renderer: rendererName, audio: audio.info()
       };
     },
     // For the measurement harness: pin a quality level (0 = full .. 3 = no bloom) and the render scale.
-    pin: function (lv, sc) { level = clamp(lv | 0, 0, LEVELS.length - 1); if (sc) { scale = sc; baseScale = sc; } intervals.length = 0; pinned = true; wake(); },
+    pin: function (lv, sc) { level = clamp(lv | 0, 0, LEVELS.length - 1); if (sc) { scale = sc; baseScale = sc; } intervals.length = 0; renderTimes.length = 0; pinned = true; wake(); },
     corkPoint: function () { return clientPoint(lastFs && lerp3(lastFs.cork.a, lastFs.cork.b, 0.75)); },
     jarPoint: function () { return clientPoint(lastFs && xform(lastFs.jl2w, lastFs.jarP, [0, 1.05, 0])); },
     bulbPoint: function () { return clientPoint(lastFs && lastFs.bulb); }
