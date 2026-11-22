@@ -124,8 +124,9 @@
   function gripPrints() {
     // Thumb toward the viewer, fingers wrapped round the far side.
     var face = Math.atan2(Math.cos(sim.yaw), Math.sin(sim.yaw));
-    addPrint(face + 0.55, 1.2 + Math.random() * 0.4);
-    addPrint(face - 0.6 + Math.PI, 1.0 + Math.random() * 0.5);
+    addPrint(face - 0.85, 1.35 + Math.random() * 0.3);
+    addPrint(face - 0.25, 0.85 + Math.random() * 0.3);
+    addPrint(face + Math.PI - 0.3, 1.1 + Math.random() * 0.4);
   }
 
   // Cork pose in world space: endpoints a (bottom) and b (top).
@@ -208,7 +209,7 @@
     if (reduced) { S.x = 0; S.z = tiltEq; S.vx = S.vz = 0; }
 
     sim.ripple *= Math.exp(-dt * 1.4);
-    sim.swirl *= Math.exp(-dt * (sim.phase === 'reviving' ? 0.25 : 0.6));
+    sim.swirl *= Math.exp(-dt * (sim.phase === 'reviving' ? 0.3 : 1.1));
     if (!reduced && sim.swirl < 0.06) sim.swirl = 0.06;
     sim.swirlA += dt * sim.swirl * 1.6;
   }
@@ -254,14 +255,15 @@
   var lastStatus = '', lastLabel = '';
   function syncDom() {
     var corked = isCorked();
-    uncorkBtn.setAttribute('aria-pressed', String(!corked));
-    muteBtn.setAttribute('aria-pressed', String(sim.muted));
+    setAttr(uncorkBtn, 'aria-pressed', String(!corked));
+    setAttr(muteBtn, 'aria-pressed', String(sim.muted));
     var label = describe();
     if (label !== lastLabel) { scene.setAttribute('aria-label', label); lastLabel = label; }
     var st = 'The jar is ' + stageWords() + ' and ' + (corked ? 'corked' : 'uncorked') + '.';
     if (st !== lastStatus) { statusEl.textContent = st; lastStatus = st; }
-    root.dataset.state = sim.phase;
+    if (root.dataset.state !== sim.phase) root.dataset.state = sim.phase;
   }
+  function setAttr(el, name, value) { if (el.getAttribute(name) !== value) el.setAttribute(name, value); }
 
   /* ---------- sound (synthesized on demand, never before a gesture) ---------- */
 
@@ -498,7 +500,13 @@
     return d.getDate() + '.' + months[d.getMonth()] + '.' + String(d.getFullYear()).slice(2);
   }
 
+  // Seeded so the paper keeps the same fibres every time the label is redrawn.
+  function seeded(seed) {
+    return function () { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
+  }
+
   function drawLabel(cv, day, stamp) {
+    var rnd = seeded(7);
     var c = cv.getContext('2d');
     var W = cv.width, H = cv.height;
     c.clearRect(0, 0, W, H);
@@ -506,8 +514,8 @@
     c.fillRect(0, 0, W, H);
     // paper fibre
     for (var i = 0; i < 900; i++) {
-      c.fillStyle = 'rgba(120,96,60,' + (Math.random() * 0.06).toFixed(3) + ')';
-      c.fillRect(Math.random() * W, Math.random() * H, 1 + Math.random() * 3, 1);
+      c.fillStyle = 'rgba(120,96,60,' + (rnd() * 0.06).toFixed(3) + ')';
+      c.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 3, 1);
     }
     var ink = '#2b2118';
     c.strokeStyle = ink;
@@ -565,7 +573,7 @@
       c.globalCompositeOperation = 'destination-out';
       for (var k = 0; k < 140; k++) {
         c.fillStyle = 'rgba(0,0,0,0.5)';
-        c.fillRect(W - 270 + Math.random() * 240, H - 160 + Math.random() * 96, 2, 2);
+        c.fillRect(W - 270 + rnd() * 240, H - 160 + rnd() * 96, 2, 2);
       }
       c.globalCompositeOperation = 'source-over';
       c.fillStyle = '#ebe2cd';
@@ -798,8 +806,8 @@
     '  float m=0.; area=0.;',
     '  for(int i=0;i<8;i++){ if(i>=uPrN) break; vec4 P=uPr[i];',
     '    vec2 d=vec2(wrapA(th-P.x)*RO,y-P.y); float cs=cos(P.z),sn=sin(P.z); d=vec2(cs*d.x-sn*d.y,sn*d.x+cs*d.y);',
-    '    vec2 e=d/vec2(.08,.11); float r=length(e);',
-    '    if(r<1.15){ float fall=smoothstep(1.05,.45,r); float ridge=.5+.5*sin(r*21.+vn(e*2.5)*5.+e.x*3.);',
+    '    vec2 e=d/vec2(.15,.21); float r=length(e);',
+    '    if(r<1.15){ float fall=smoothstep(1.05,.45,r); float ridge=.5+.5*sin(r*58.+vn(e*2.5)*6.+e.x*4.);',
     '      m=max(m,fall*(.35+.65*ridge)*P.w); area=max(area,fall*P.w);} }',
     '  return m;',
     '}',
@@ -905,7 +913,7 @@
     '    col+=thr*F*refl*(1.-dust*.5);',
     '    thr*=1.-F;',
     '    col+=thr*(dust*dust*.9+dust*.25+spk*.8)*(KEY*.03+vec3(.045,.04,.034));',
-    '    col+=thr*pm*vec3(.025,.022,.02);',
+    '    col+=thr*(pm*.75+area*.25)*vec3(.2,.18,.155)*(.6+.4*F*8.); thr*=1.-pm*.15;',
     '    thr*=(1.-dust*.5)*mix(vec3(1),vec3(.92,.82,.58),glue*.6);',
     '    col+=thr*glue*vec3(.04,.03,.015);',
     '    d=refract(d,n,1./1.5);',
@@ -1004,10 +1012,11 @@
 
   var gl = null, prog = null, U = {}, labTex = null, cardTex = null, labCanvas = null;
   var labKey = '';
-  var renderScale = 1, dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var dpr = Math.min(window.devicePixelRatio || 1, 2);
+  var motionScale = dpr > 1.5 ? 0.75 : 1, drawnScale = 1;
   var cssW = 0, cssH = 0, frames = 0, rendererName = null;
   var visible = true, onscreen = true;
-  var rafId = 0, timerId = 0, lastT = 0, lastRender = 0;
+  var rafId = 0, timerId = 0, lastT = 0;
   var intervals = [];
   var ready = false;
 
@@ -1093,13 +1102,14 @@
   function resize() {
     var r = canvas.getBoundingClientRect();
     cssW = r.width; cssH = r.height;
-    applyScale();
-  }
-  function applyScale() {
-    var w = Math.max(1, Math.round(cssW * dpr * renderScale));
-    var h = Math.max(1, Math.round(cssH * dpr * renderScale));
-    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    sizeCanvas(1);
     wake();
+  }
+  function sizeCanvas(scale) {
+    var w = Math.max(1, Math.round(cssW * dpr * scale));
+    var h = Math.max(1, Math.round(cssH * dpr * scale));
+    if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+    drawnScale = scale;
   }
 
   var lastFs = null;
@@ -1147,7 +1157,9 @@
     if (frames === 1) requestAnimationFrame(function () { root.dataset.ready = '1'; });
   }
 
-  // Frame scheduling: rAF while something moves, a slow timer while only the clock runs, nothing otherwise.
+  // Frame scheduling. While something moves: rAF at the adaptive motion scale.
+  // While only the simulated clock runs: a 4 Hz timer. Otherwise nothing.
+  // A settled frame is always drawn at the full (capped) pixel ratio.
   function wake() {
     if (!ready || rafId || !visible || !onscreen) return;
     if (timerId) { clearTimeout(timerId); timerId = 0; }
@@ -1156,31 +1168,29 @@
 
   function frame(now) {
     rafId = 0;
-    var dt = lastT ? Math.min((now - lastT) / 1000, 0.1) : 1 / 60;
-    var wasAnimating = lastT && now - lastT < 120;
-    lastT = now;
+    var moving = lastT > 0;
+    var dt = moving ? Math.min((now - lastT) / 1000, 0.1) : 1 / 60;
     step(dt);
+    var anim = animating();
+    sizeCanvas(anim ? motionScale : 1);
     render();
-    lastRender = now;
-    if (wasAnimating) adapt(dt);
-    if (!visible || !onscreen) { lastT = 0; return; }
-    if (animating()) { rafId = requestAnimationFrame(frame); return; }
-    lastT = 0;
-    if (clockRunning()) {
-      timerId = setTimeout(function () {
-        timerId = 0;
-        if (!visible || !onscreen) return;
-        step(0.25);
-        render();
-        syncDom();
-        wake2();
-      }, 250);
-    }
+    if (moving) adapt(dt);
     syncDom();
+    lastT = 0;
+    if (!visible || !onscreen) return;
+    if (anim) { lastT = now; rafId = requestAnimationFrame(frame); return; }
+    if (clockRunning()) timerId = setTimeout(tick, 250);
   }
-  function wake2() {
-    if (animating()) wake();
-    else if (clockRunning() && !timerId) timerId = setTimeout(function () { timerId = 0; if (!visible || !onscreen) return; step(0.25); render(); syncDom(); wake2(); }, 250);
+
+  function tick() {
+    timerId = 0;
+    if (!visible || !onscreen) return;
+    step(0.25);
+    if (animating()) { wake(); return; }
+    sizeCanvas(1);
+    render();
+    syncDom();
+    if (clockRunning()) timerId = setTimeout(tick, 250);
   }
 
   function adapt(dt) {
@@ -1189,8 +1199,8 @@
     var sorted = intervals.slice().sort(function (a, b) { return a - b; });
     var med = sorted[12];
     intervals.length = 0;
-    if (med > 0.024 && renderScale > 0.5) { renderScale = Math.max(0.5, renderScale * 0.82); applyScale(); }
-    else if (med < 0.0175 && renderScale < 1) { renderScale = Math.min(1, renderScale * 1.12); applyScale(); }
+    if (med > 0.024 && motionScale > 0.5) motionScale = Math.max(0.5, motionScale * 0.82);
+    else if (med < 0.0175 && motionScale < 1) motionScale = Math.min(1, motionScale * 1.12);
   }
 
   /* ---------- input ---------- */
@@ -1325,12 +1335,12 @@
 
   doc.addEventListener('visibilitychange', function () {
     visible = doc.visibilityState === 'visible';
-    if (visible) { lastT = 0; wake(); wake2(); }
+    if (visible) wake();
   });
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(function (entries) {
       onscreen = entries[entries.length - 1].isIntersecting;
-      if (onscreen) { lastT = 0; wake(); wake2(); }
+      if (onscreen) wake();
     }).observe(canvas);
   }
   canvas.addEventListener('webglcontextlost', function (e) {
@@ -1346,7 +1356,7 @@
       return {
         state: sim.phase, corked: isCorked(), day: sim.day, fill: fillFor(sim.day), dust: dustAmount(),
         prints: sim.prints.length, yaw: sim.yaw, pitch: sim.pitch, lift: sim.lift.x, muted: sim.muted,
-        reducedMotion: reduced, renderScale: renderScale, dpr: dpr, frames: frames,
+        reducedMotion: reduced, renderScale: drawnScale, motionScale: motionScale, dpr: dpr, frames: frames,
         webgl: root.dataset.render === 'webgl', renderer: rendererName, audio: audio.info()
       };
     },
