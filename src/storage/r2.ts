@@ -12,6 +12,9 @@ export type R2Config = {
 };
 
 export const PRESIGN_SECONDS = 600;
+const MAX_LIST_PAGES = 100;
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+const unescapeXml = (value: string): string => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name]!);
 
 // Carries only the operation and status, so logging it never leaks a key, URL, or response body.
 export class StoreError extends Error {
@@ -33,8 +36,10 @@ export function r2Store(config: R2Config, fetchImpl: typeof fetch = fetch): Obje
   };
   const path = (key: string): string => `/${rfc3986(config.bucket)}/${key.split('/').map(rfc3986).join('/')}`;
 
-  async function send(method: string, key: string, headers: Record<string, string> = {}, body?: string) {
-    const url = origin + path(key);
+  const send = (method: string, key: string, headers: Record<string, string> = {}, body?: string) =>
+    sendTo(method, origin + path(key), headers, body);
+
+  async function sendTo(method: string, url: string, headers: Record<string, string> = {}, body?: string) {
     const payloadHash = body === undefined ? 'UNSIGNED-PAYLOAD' : createHash('sha256').update(body).digest('hex');
     const signed = sign({ ...credentials, method, url, headers, payloadHash, date: new Date() });
     // Without identity, Cloudflare gzips JSON and text and drops Content-Length. Left unsigned so a proxy
@@ -95,6 +100,23 @@ export function r2Store(config: R2Config, fetchImpl: typeof fetch = fetch): Obje
       const res = await send('DELETE', key);
       await res.body?.cancel();
       if (!res.ok && res.status !== 404) throw new StoreError('DELETE', res.status);
+    },
+
+    // ListObjectsV2, a Class A op per page of up to 1,000 keys.
+    async list(prefix) {
+      const keys: string[] = [];
+      let token: string | null = null;
+      for (let page = 0; page < MAX_LIST_PAGES; page++) {
+        const query = new URLSearchParams({ 'list-type': '2', prefix });
+        if (token !== null) query.set('continuation-token', token);
+        const res = await sendTo('GET', `${origin}/${rfc3986(config.bucket)}?${query}`);
+        const xml = await res.text();
+        if (!res.ok || xml.includes('<Error>')) throw new StoreError('LIST', res.status);
+        for (const [, key = ''] of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(unescapeXml(key));
+        token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? unescapeXml(/<NextContinuationToken>([^<]+)</.exec(xml)?.[1] ?? '') : null;
+        if (!token) return keys;
+      }
+      throw new Error(`R2 LIST ${prefix} has more than ${MAX_LIST_PAGES} pages`);
     },
 
     presignPut(key, { contentLength, contentType }) {
