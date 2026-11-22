@@ -141,6 +141,26 @@ describe('r2Store writes', () => {
     await expect(r2Store(config, fakeFetch(at(500)).impl).delete('x')).rejects.toBeInstanceOf(StoreError);
   });
 
+  it('lists every key under a prefix across pages with a signed ListObjectsV2', async () => {
+    const pages = [
+      '<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>slugs/a.json</Key></Contents><Contents><Key>slugs/b&amp;c.json</Key></Contents><NextContinuationToken>t/1+=</NextContinuationToken></ListBucketResult>',
+      '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>slugs/d.json</Key></Contents></ListBucketResult>',
+    ];
+    const fetch = fakeFetch(() => new Response(pages.shift() ?? ''));
+    expect(await r2Store(config, fetch.impl).list('slugs/')).toStrictEqual(['slugs/a.json', 'slugs/b&c.json', 'slugs/d.json']);
+    const [first, second] = fetch.calls.map((c) => new URL(c.url));
+    expect(first?.pathname).toBe('/boidem');
+    expect(Object.fromEntries(first?.searchParams ?? [])).toStrictEqual({ 'list-type': '2', prefix: 'slugs/' });
+    expect(second?.searchParams.get('continuation-token')).toBe('t/1+=');
+    expect(fetch.calls[0]?.method).toBe('GET');
+    expect(fetch.calls[0]?.headers.get('authorization')).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\//);
+  });
+
+  it('fails a list on an error status or an error inside a 200 body', async () => {
+    await expect(r2Store(config, fakeFetch(at(403, {}, '<Error/>')).impl).list('slugs/')).rejects.toThrow(StoreError);
+    await expect(r2Store(config, fakeFetch(at(200, {}, '<Error><Code>x</Code></Error>')).impl).list('slugs/')).rejects.toThrow(StoreError);
+  });
+
   it('presigns a path-style PUT on a custom endpoint, binding length and type', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-22T10:15:00Z'));

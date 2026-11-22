@@ -75,6 +75,11 @@ export function memoryStore(seed: Record<string, string | Uint8Array> = {}): Mem
       objects.delete(key);
     },
 
+    async list(prefix) {
+      store.calls.push(`list ${prefix}`);
+      return [...objects.keys()].filter((key) => key.startsWith(prefix)).sort();
+    },
+
     presignPut(key, { contentLength, contentType }) {
       store.calls.push(`presign ${key}`);
       const params = new URLSearchParams({ key, length: String(contentLength), type: contentType });

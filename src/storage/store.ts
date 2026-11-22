@@ -10,6 +10,8 @@ export type ObjectStore = {
   putJson(key: string, json: string, condition?: Condition): Promise<{ etag: string } | 'precondition-failed'>;
   copy(fromKey: string, toKey: string): Promise<void>;
   delete(key: string): Promise<void>;
+  // Every key under prefix, in key order.
+  list(prefix: string): Promise<string[]>;
   // A PUT URL for key that only accepts a body of exactly this length and content type.
   presignPut(key: string, headers: { contentLength: number; contentType: string }): string;
 };
