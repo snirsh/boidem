@@ -43,7 +43,6 @@ a:hover { text-decoration-color: var(--amber); }
   height: max(26rem, calc(100svh - var(--strip)));
   margin: 0;
   overflow: hidden;
-  container-type: size;
   background: radial-gradient(120% 90% at 50% 62%, #2a190d 0%, #140d08 46%, var(--wall) 80%);
   outline: none;
 }
@@ -73,15 +72,7 @@ a:hover { text-decoration-color: var(--amber); }
   width: 100%;
   height: 100%;
   object-fit: cover;
-  object-position: 50% 45%;
-}
-/* Wider than the still: show all of it and feather the sides into the room. */
-@container (min-aspect-ratio: 8 / 5) {
-  .scene img {
-    object-fit: contain;
-    -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
-    mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent);
-  }
+  object-position: 58% 42%;
 }
 .still-note {
   position: absolute;
@@ -181,9 +172,11 @@ kbd {
 }
 .controls button:disabled { opacity: 0.55; cursor: default; }
 .controls button .state { font-weight: 400; color: var(--ink-soft); }
+.honest span { display: block; max-width: 68ch; }
 .honest {
   max-width: 78rem;
   margin: 0.9rem auto 0;
+  text-wrap: pretty;
   padding-top: 0.75rem;
   border-top: 1px solid rgba(241, 230, 211, 0.1);
   color: var(--ink-soft);
@@ -210,6 +203,11 @@ footer p { max-width: 78rem; margin: 0 auto; }
   .keys { grid-row: auto; gap: 0.3rem 0.9rem; }
   .controls button { flex: 1 1 0; }
 }
+/* Touch first: the pointer line is the legend; the keys stay for screen readers via aria-describedby. */
+@media (pointer: coarse) {
+  .keys li:not(:last-child) { display: none; }
+  .keys li:last-child::first-letter { text-transform: uppercase; }
+}
 @media (prefers-reduced-motion: reduce) {
   .controls button { transition: none; }
 }
@@ -219,9 +217,9 @@ footer p { max-width: 78rem; margin: 0 auto; }
 <main>
   <div class="scene" id="scene" tabindex="0" role="img" aria-roledescription="interactive specimen" aria-label="A thick glass jar on a workbench holding a tiny paper website in preserving fluid." aria-describedby="keys">
     <canvas id="gl" aria-hidden="true"></canvas>
-    <img id="still" alt="" data-src="still.webp" width="1280" height="800" decoding="async" hidden>
-    <p class="still-note" id="still-note" hidden>A still photograph of the specimen: WebGL2 isn’t available in this browser.</p>
-    <noscript><img src="still.webp" alt="A thick glass jar on a workbench, corked, holding a tiny paper website in pale gold fluid." width="1280" height="800"></noscript>
+    <img id="still" alt="" data-src="still.webp" width="1600" height="800" decoding="async" hidden>
+    <p class="still-note" id="still-note" hidden>A still render of the specimen: WebGL2 isn’t available in this browser.</p>
+    <noscript><img src="still.webp" alt="A thick glass jar on a workbench, corked, holding a tiny paper website in pale gold fluid." width="1600" height="800"></noscript>
   </div>
   <p class="sr-only" id="status" role="status" aria-live="polite"></p>
 
@@ -244,7 +242,7 @@ footer p { max-width: 78rem; margin: 0 auto; }
         <button type="button" id="mute" aria-pressed="false">Mute</button>
       </div>
     </div>
-    <p class="honest">The drying is simulated. This page can’t read its own clock, so thirty days pass in about two and a half minutes of your visit. A real site on boidem.snirsh.codes/specimen resets its 30-day clock every time someone visits.</p>
+    <p class="honest"><span>The drying is simulated. This page can’t read its own clock, so thirty days pass in about two and a half minutes of your visit. A real site on boidem.snirsh.codes/specimen resets its 30-day clock every time someone visits.</span></p>
   </section>
 </main>
 <footer>
