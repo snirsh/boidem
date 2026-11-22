@@ -59,7 +59,7 @@ describe('GET /', () => {
     expect(headers.get('x-content-type-options')).toBe('nosniff');
     expect(headers.get('referrer-policy')).toBe('no-referrer');
     expect(headers.get('content-type')).toBe(HTML);
-    expect(headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60, stale-while-revalidate=300');
+    expect(headers.get('cache-control')).toBe('public, max-age=0, s-maxage=60');
   });
 
   it('runs and embeds nothing from a site: no script, frame, inline handler, style attribute or foreign URL', async () => {
