@@ -2,10 +2,13 @@ import { createHash, createHmac } from 'node:crypto';
 import { text } from 'node:stream/consumers';
 import { ACTIONS, type Action, parseMasterKey, seal, unseal, verifyToken } from './auth/token.js';
 import { type Blob, type DeployKind, type DeployManifest, deploymentJson, validateManifest } from './manifest.js';
+import { errorLabel } from './log.js';
+import { mapLimit } from './map-limit.js';
 import { Rejection } from './rules.js';
 import { appJson } from './serve/respond.js';
-import { isSiteSlug } from './serve/site.js';
-import { r2ConfigFromEnv, r2Store, StoreError } from './storage/r2.js';
+import { isSiteSlug, SITE_ORIGIN } from './serve/site.js';
+import { updateShowcase } from './showcase/showcase.js';
+import { r2ConfigFromEnv, r2Store } from './storage/r2.js';
 import { type ObjectStore, parseSlugRecord, type SlugRecord } from './storage/store.js';
 
 export type DeployDeps = { masterKey: Buffer; store: ObjectStore; now?: () => number };
@@ -20,12 +23,14 @@ type Ticket = {
   // Bit i is set when manifest.blobs[i] was missing at propose time.
   missingBitmap: string;
   visibility: Visibility | null;
+  // Absent from tickets sealed before the field existed; both mean keep the slug's current setting.
+  listed?: boolean | null;
   replace: Replace | null;
   exp: number;
 };
 type Ctx = { deps: DeployDeps; store: ObjectStore; now: number; slug: string; deviceId: string; body: Record<string, unknown> };
 
-export const SITE_ORIGIN = 'https://boidem.snirsh.codes';
+export { SITE_ORIGIN };
 export const MAX_BODY_BYTES = 1024 * 1024;
 export const DAILY_DEPLOY_LIMIT = 200;
 export const STORAGE_LIMIT_BYTES = 5 * 1024 ** 3;
@@ -95,14 +100,6 @@ export async function handleDeployRequest(request: Request, pathname: string, de
   }
 }
 
-// Never a SyntaxError message: it can quote the request body or a stored object.
-function errorLabel(err: unknown): string {
-  if (!(err instanceof Error)) return typeof err;
-  if (err instanceof StoreError) return `${err.name} ${err.status}`;
-  if (err instanceof SyntaxError) return err.constructor.name;
-  return `${err.constructor.name}: ${err.message}`;
-}
-
 async function readJsonBody(request: Request): Promise<Record<string, unknown>> {
   const declared = Number(request.headers.get('content-length') ?? 0);
   if (declared > MAX_BODY_BYTES) fail(413, 'body too large');
@@ -160,22 +157,25 @@ function parseManifestBody(body: Record<string, unknown>): DeployManifest {
 }
 
 async function propose({ deps, store, now, slug, deviceId, body }: Ctx): Promise<Response> {
-  const { tarSha256, replace = null, visibility = null } = body;
+  const { tarSha256, replace = null, visibility = null, listed = null } = body;
   if (typeof tarSha256 !== 'string' || !HEX64.test(tarSha256)) fail(400, 'tarSha256 must be 64 lowercase hex characters');
   if (replace !== null && replace !== 'force' && !(typeof replace === 'string' && HEX64.test(replace))) {
     fail(400, 'replace must be a deployId or "force"');
   }
   if (visibility !== null && visibility !== 'public' && visibility !== 'private') fail(400, 'visibility must be public or private');
+  if (listed !== null && typeof listed !== 'boolean') fail(400, 'listed must be a boolean');
   const manifest = parseManifestBody(body);
   const { deployId } = manifest;
 
   const current = await readSlug(store, slug);
-  if (current?.record.current === deployId) return appJson(200, { deployId, url: siteUrl(slug), unchanged: true });
+  if (current?.record.current === deployId && hasSettings(current.record, { visibility, listed })) {
+    return appJson(200, { deployId, url: siteUrl(slug), unchanged: true });
+  }
   guardReplace(current?.record ?? null, replace);
   const day = await readCounters(store, dayStatsKey(now));
   if ((day.deploys ?? 0) >= DAILY_DEPLOY_LIMIT) fail(429, 'daily deploy limit reached');
 
-  const heads = await mapLimit(manifest.blobs, (blob) => store.head(blobKey(blob.sha256)));
+  const heads = await mapLimit(manifest.blobs, STORE_CONCURRENCY, (blob) => store.head(blobKey(blob.sha256)));
   const missing = manifest.blobs.filter((_, i) => heads[i] === null);
   const total = await readCounters(store, TOTAL_STATS_KEY);
   const adding = missing.reduce((sum, blob) => sum + blob.size, 0);
@@ -194,6 +194,7 @@ async function propose({ deps, store, now, slug, deviceId, body }: Ctx): Promise
     deviceId,
     missingBitmap: encodeBitmap(manifest.blobs, new Set(missing)),
     visibility,
+    listed,
     replace,
     exp: Math.floor(now / 1000) + TICKET_SECONDS,
   };
@@ -209,7 +210,7 @@ async function finalize({ deps, store, now, slug, deviceId, body }: Ctx): Promis
   const { deployId } = manifest;
   const missing = decodeBitmap(manifest.blobs, ticket.missingBitmap);
 
-  const results = await mapLimit(manifest.blobs, (blob) => verifyBlob(store, deployId, blob, missing.has(blob)));
+  const results = await mapLimit(manifest.blobs, STORE_CONCURRENCY, (blob) => verifyBlob(store, deployId, blob, missing.has(blob)));
   for (const r of results) if (r.kind === 'failed') fail(r.status, r.error, { sha256: r.sha256 });
   const bytesAdded = results.reduce((sum, r) => sum + (r.kind === 'ok' ? r.added : 0), 0);
 
@@ -218,6 +219,7 @@ async function finalize({ deps, store, now, slug, deviceId, body }: Ctx): Promis
   await store.putJson(`deployments/${deployId}.json`, deploymentJson(manifest, nowIso, deviceId), { ifNoneMatch: '*' });
   await recordUsage(store, now, bytesAdded);
   await swapPointer(store, slug, deployId, ticket, nowIso);
+  await updateShowcase(store, { slug, deployId, files: new Map(manifest.files), deployedAt: nowIso });
   return appJson(200, { deployId, url: siteUrl(slug) });
 }
 
@@ -261,13 +263,14 @@ function guardReplace(record: SlugRecord | null, replace: Replace | null): void 
 async function swapPointer(store: ObjectStore, slug: string, deployId: string, ticket: Ticket, nowIso: string): Promise<void> {
   for (let attempt = 0; attempt < POINTER_ATTEMPTS; attempt++) {
     const current = await readSlug(store, slug);
-    if (current?.record.current === deployId) return;
+    if (current?.record.current === deployId && hasSettings(current.record, ticket)) return;
     guardReplace(current?.record ?? null, ticket.replace);
     const previous = current ? [current.record.current, ...current.record.previous] : [];
     const record: SlugRecord = {
       current: deployId,
       previous: previous.filter((id) => id !== deployId).slice(0, 2),
       visibility: ticket.visibility ?? current?.record.visibility ?? 'private',
+      listed: ticket.listed ?? current?.record.listed ?? true,
       createdAt: current?.record.createdAt ?? nowIso,
       lastSeen: nowIso,
     };
@@ -275,6 +278,11 @@ async function swapPointer(store: ObjectStore, slug: string, deployId: string, t
     if ((await store.putJson(slugKey(slug), JSON.stringify(record), condition)) !== 'precondition-failed') return;
   }
   fail(409, 'slug changed during the deploy; propose again');
+}
+
+// Whether the record already has every setting the deploy asks for. Same bytes with a new setting is still a deploy.
+function hasSettings(record: SlugRecord, wanted: { visibility: Visibility | null; listed?: boolean | null }): boolean {
+  return (wanted.visibility ?? record.visibility) === record.visibility && (wanted.listed ?? record.listed) === record.listed;
 }
 
 async function readSlug(store: ObjectStore, slug: string): Promise<{ record: SlugRecord; etag: string } | null> {
@@ -345,14 +353,4 @@ function openTicket(masterKey: Buffer, sealed: unknown, now: number): Ticket | n
     return null;
   }
   return t as Ticket;
-}
-
-async function mapLimit<T, R>(items: T[], fn: (item: T) => Promise<R>): Promise<R[]> {
-  const results: R[] = new Array(items.length);
-  let next = 0;
-  const worker = async () => {
-    for (let i = next++; i < items.length; i = next++) results[i] = await fn(items[i]!);
-  };
-  await Promise.all(Array.from({ length: Math.min(STORE_CONCURRENCY, items.length) }, worker));
-  return results;
 }

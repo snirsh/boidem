@@ -71,13 +71,14 @@ describe('vercel.json', () => {
     expect(spawnSync('git', ['check-ignore', '-q', '--', config.outputDirectory], { cwd: root }).status).toBe(0);
   });
 
-  it('routes /_b/api to the deploy handler, the rest of /_b to the reserved handler, and everything else to the site handler', () => {
+  it('routes / to the home handler, /_b/api to the deploy handler, the rest of /_b to the reserved handler, and everything else to the site handler', () => {
     expect(config.rewrites).toStrictEqual([
       { source: '/_b', destination: '/api/reserved' },
       { source: '/_b/api/:path*', destination: '/api/deploy' },
       { source: '/_b/:path*', destination: '/api/reserved' },
       { source: '/_b/:path*/', destination: '/api/reserved' },
-      { source: '/', destination: '/api/serve' },
+      { source: '/', destination: '/api/home' },
+      { source: '/favicon.svg', destination: '/api/home' },
       { source: '/:slug', destination: '/api/serve' },
       { source: '/:slug/:path*', destination: '/api/serve' },
       { source: '/:slug/:path*/', destination: '/api/serve' },
@@ -85,7 +86,9 @@ describe('vercel.json', () => {
   });
 
   it.each([
-    ['/', '/api/serve'],
+    ['/', '/api/home'],
+    ['/favicon.svg', '/api/home'],
+    ['/favicon.ico', '/api/serve'],
     ['/s', '/api/serve'],
     ['/s/', '/api/serve'],
     ['/s/index.html', '/api/serve'],
