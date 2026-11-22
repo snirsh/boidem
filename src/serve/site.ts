@@ -33,13 +33,14 @@ export function parseSitePath(pathname: string): SitePath {
   return { kind: 'lookup', slug, path: segments.join('/') };
 }
 
-export async function handleSiteRequest(request: Request, store: SiteStore | null): Promise<Response> {
-  return render(await resolve(request, store));
+// target is the raw request-target. request.url has already resolved dot segments, so routing must not read it.
+export async function handleSiteRequest(request: Request, target: string, store: SiteStore | null): Promise<Response> {
+  return render(await resolve(request, target, store));
 }
 
-async function resolve(request: Request, store: SiteStore | null): Promise<Outcome> {
+async function resolve(request: Request, rawTarget: string, store: SiteStore | null): Promise<Outcome> {
   if (request.method !== 'GET' && request.method !== 'HEAD') return { kind: 'method-not-allowed' };
-  const target = parseSitePath(new URL(request.url).pathname);
+  const target = parseSitePath(rawTarget.split('?', 1)[0] ?? '');
   if (target.kind !== 'lookup') return target;
   if (!store) return NOT_FOUND;
   try {

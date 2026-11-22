@@ -4,6 +4,7 @@ import { handleSiteRequest, parseSitePath } from '../../src/serve/site.js';
 import { memorySource } from '../../src/storage/memory.js';
 import { createSiteStore, type ObjectSource } from '../../src/storage/store.js';
 import { pick, recording, sha256, site, SITE_SECURITY } from './fixtures.js';
+import { HOSTILE_PATHS } from './hostile-paths.js';
 
 const HTML = 'text/html; charset=utf-8';
 const CSS_TYPE = 'text/css; charset=utf-8';
@@ -34,7 +35,7 @@ function serve(source: ObjectSource = memorySource(objects)) {
   const recorded = recording(source);
   const store = createSiteStore(recorded.source);
   const request = (path: string, init?: RequestInit) =>
-    handleSiteRequest(new Request(`https://p.example${path}`, init), store);
+    handleSiteRequest(new Request(`https://p.example${path}`, init), path, store);
   return { keys: recorded.keys, request };
 }
 
@@ -157,25 +158,26 @@ describe('private slugs', () => {
 });
 
 describe('path traversal', () => {
-  const rows: { path: string; status: number; location?: string }[] = [
-    // WHATWG resolves the dot segment, so the request names slug x, the same as typing /x.
-    { path: '/s/../x', status: 308, location: '/x/' },
-    // WHATWG treats %2e%2e as a dot segment too, so this is also a request for slug x.
-    { path: '/s/%2e%2e/x', status: 308, location: '/x/' },
-    { path: '/s/%2E%2E%2Fx', status: 404 },
-    { path: '/s/..%5cx', status: 404 },
-    { path: '/s/a\\b', status: 404 },
-    { path: '/s/%00', status: 404 },
-    { path: '/s//x', status: 404 },
-    { path: '/s/%252e%252e/x', status: 404 },
-  ];
-
-  it.each(rows)('$path gives $status and requests no blob', async ({ path, status, location }) => {
+  it.each(HOSTILE_PATHS)('the raw target %s gives a sandboxed 404 and requests no blob', async (path) => {
     const { request, keys } = serve();
     const res = await request(path);
-    expect(res.status).toBe(status);
-    expect(res.headers.get('location')).toBe(location ?? null);
+    expect(res.status).toBe(404);
+    expect(res.headers.get('location')).toBeNull();
+    expect(pick(res.headers, [...Object.keys(SITE_SECURITY), 'cache-control'])).toStrictEqual({
+      ...SITE_SECURITY,
+      'cache-control': 'no-store',
+    });
     expect(blobKeys(keys)).toStrictEqual([]);
+  });
+
+  it.each(['/s/a\u0001b', '/s/a\u0000b', '/s/a\u007fb'])('the raw target %j with a control character is not found', async (path) => {
+    const { request, keys } = serve();
+    expect((await request(path)).status).toBe(404);
+    expect(blobKeys(keys)).toStrictEqual([]);
+  });
+
+  it('applies the rule to the path only, not the query', async () => {
+    expect(await (await serve().request('/s/style.css?next=../x%2f')).text()).toBe(CSS);
   });
 
   it('requests the blob of a legitimate file', async () => {
@@ -311,7 +313,8 @@ describe('errors', () => {
 });
 
 describe('without a store', () => {
-  const request = (path: string, init?: RequestInit) => handleSiteRequest(new Request(`https://p.example${path}`, init), null);
+  const request = (path: string, init?: RequestInit) =>
+    handleSiteRequest(new Request(`https://p.example${path}`, init), path, null);
 
   it('answers every lookup with 404 and the sandbox headers', async () => {
     const res = await request('/s/');
@@ -330,7 +333,7 @@ describe('store caching', () => {
     let clock = 0;
     const { keys, source } = recording(memorySource(objects));
     const store = createSiteStore(source, { now: () => clock });
-    const get = (path: string) => handleSiteRequest(new Request(`https://p.example${path}`), store);
+    const get = (path: string) => handleSiteRequest(new Request(`https://p.example${path}`), path, store);
     const metadataKeys = () => keys.filter((key) => !key.startsWith('blobs/'));
 
     await get('/s/');
@@ -370,7 +373,7 @@ describe('store caching', () => {
         return inner.get(key);
       },
     });
-    const get = () => handleSiteRequest(new Request('https://p.example/s/'), store);
+    const get = () => handleSiteRequest(new Request('https://p.example/s/'), '/s/', store);
     expect((await get()).status).toBe(500);
     down = false;
     expect((await get()).status).toBe(200);
