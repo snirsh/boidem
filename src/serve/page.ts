@@ -14,7 +14,7 @@ const STYLE = [
 export const PAGE_STYLE_SRC = `'sha256-${createHash('sha256').update(STYLE).digest('base64')}'`;
 export const TEXT_HTML = { 'content-type': 'text/html; charset=utf-8' };
 
-const escape = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+export const escape = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 export function ownPage({ title, heading, message }: { title: string; heading: string; message: string }): string {
   return `<!doctype html>
