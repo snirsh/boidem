@@ -78,6 +78,7 @@ describe('vercel.json', () => {
       { source: '/_b/:path*', destination: '/api/reserved' },
       { source: '/_b/:path*/', destination: '/api/reserved' },
       { source: '/', destination: '/api/home' },
+      { source: '/favicon.svg', destination: '/api/home' },
       { source: '/:slug', destination: '/api/serve' },
       { source: '/:slug/:path*', destination: '/api/serve' },
       { source: '/:slug/:path*/', destination: '/api/serve' },
@@ -86,6 +87,8 @@ describe('vercel.json', () => {
 
   it.each([
     ['/', '/api/home'],
+    ['/favicon.svg', '/api/home'],
+    ['/favicon.ico', '/api/serve'],
     ['/s', '/api/serve'],
     ['/s/', '/api/serve'],
     ['/s/index.html', '/api/serve'],

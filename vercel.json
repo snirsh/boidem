@@ -20,6 +20,7 @@
     { "source": "/_b/:path*", "destination": "/api/reserved" },
     { "source": "/_b/:path*/", "destination": "/api/reserved" },
     { "source": "/", "destination": "/api/home" },
+    { "source": "/favicon.svg", "destination": "/api/home" },
     { "source": "/:slug", "destination": "/api/serve" },
     { "source": "/:slug/:path*", "destination": "/api/serve" },
     { "source": "/:slug/:path*/", "destination": "/api/serve" }

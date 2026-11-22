@@ -66,11 +66,11 @@ describe('GET /', () => {
     const { html } = await get(memoryStore(SEED));
     const tags = [...html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*>/gi)].map((m) => m[0]);
     const names = new Set(tags.map((tag) => /^<([a-z0-9]+)/i.exec(tag)![1]!.toLowerCase()));
-    expect([...names].filter((n) => !['html', 'head', 'meta', 'title', 'style', 'body', 'header', 'span', 'svg', 'rect', 'path', 'main', 'h1', 'p', 'ul', 'li', 'h2', 'a', 'div', 'img', 'footer'].includes(n))).toStrictEqual([]);
+    expect([...names].filter((n) => !['html', 'head', 'meta', 'title', 'link', 'style', 'body', 'header', 'span', 'svg', 'rect', 'path', 'main', 'h1', 'p', 'ul', 'li', 'h2', 'a', 'div', 'img', 'footer'].includes(n))).toStrictEqual([]);
     for (const tag of tags) expect(tag).not.toMatch(/\son[a-z]+=|\sstyle=/i);
     expect(html).not.toMatch(/url\(|@import/i);
     for (const [, url = ''] of html.matchAll(/\b(?:href|src)="([^"]*)"/g)) {
-      expect(url === 'https://snirsh.codes' || /^\/[a-z0-9][a-z0-9-]*\/[^/]/.test(url) || /^\/[a-z0-9][a-z0-9-]*\/$/.test(url)).toBe(true);
+      expect(url === 'https://snirsh.codes' || url === '/favicon.svg' || /^\/[a-z0-9][a-z0-9-]*\/[^/]/.test(url) || /^\/[a-z0-9][a-z0-9-]*\/$/.test(url)).toBe(true);
     }
   });
 
@@ -112,7 +112,7 @@ describe('GET /', () => {
     const { html } = await get(memoryStore(SEED));
     expect(headings(html)).toContainEqual({ href: '/plain/', text: 'plain' });
     expect(html.match(/<h1>/g)).toHaveLength(1);
-    expect(html).toContain('<footer class="wrap">made by <a href="https://snirsh.codes">Snir Sharristh</a></footer>');
+    expect(html).toContain('<footer><div class="wrap">made by <a href="https://snirsh.codes">Snir Sharristh</a></div></footer>');
   });
 
   it('shows a calm empty state with no list when nothing is public', async () => {
@@ -120,6 +120,7 @@ describe('GET /', () => {
       const { status, html } = await get(store);
       expect(status).toBe(200);
       expect(html).toContain('<p class="note">Nothing is up here yet.</p>');
+      expect(html).toContain('<p class="lede">When Snir puts a site up with boidem, it shows up here.</p>');
       expect(html).not.toContain('<ul');
     }
   });
@@ -133,6 +134,13 @@ describe('GET /', () => {
     expect(headers.get('content-security-policy')).toMatch(HOME_CSP);
     expect(html).toContain('<p class="note">The attic ladder is stuck. Try again in a minute.</p>');
     vi.restoreAllMocks();
+  });
+
+  it('serves its icon as a script-free SVG under the home CSP, and treats any other path as the home page', async () => {
+    const handle = homeHandler(memoryStore(SEED), { now: () => NOW });
+    const icon = await handle(new Request('https://boidem.snirsh.codes/'), '/favicon.svg');
+    expect([icon.status, icon.headers.get('content-type'), icon.headers.get('content-security-policy')]).toEqual([200, 'image/svg+xml', expect.stringMatching(HOME_CSP)]);
+    expect(await icon.text()).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 32 32">(<rect [^>]*\/>|<path [^>]*\/>)+<\/svg>\n$/);
   });
 
   it('answers HEAD with headers only and other methods with a 405', async () => {
