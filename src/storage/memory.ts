@@ -2,7 +2,6 @@ import type { Condition, ObjectStore } from './store.js';
 
 type Entry = { bytes: Uint8Array; etag: string; contentType: string };
 export type MemoryStore = ObjectStore & {
-  // Every store call as "<op> <key>", in order.
   readonly calls: string[];
   // Runs before each putJson commits, so a test can interleave a concurrent writer.
   beforePut: ((key: string) => Promise<void> | void) | undefined;

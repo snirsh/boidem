@@ -29,7 +29,6 @@ function reject(reason: ManifestCode, detail: string, entry?: string): never {
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-// Applies the tar validator's rules to the client's list of tar headers. Throws Rejection<ManifestCode>.
 export function validateManifest(kind: DeployKind, entries: unknown): DeployManifest {
   if (!Array.isArray(entries)) reject('bad-entry', 'files must be an array');
   if (entries.length > MAX_ENTRIES) reject('too-many-entries', `more than ${MAX_ENTRIES} entries`);
@@ -79,7 +78,6 @@ function canonicalJson(kind: DeployKind, files: [string, ManifestFile][]): strin
   return `{"files":{${entries.join(',')}},"kind":${JSON.stringify(kind)},"renderer":null}`;
 }
 
-// The stored deployments/<deployId>.json, in the shape parseManifest reads.
 export function deploymentJson(manifest: DeployManifest, createdAt: string, deviceId: string): string {
   const files = Object.fromEntries(manifest.files.map(([path, f]) => [path, f]));
   return JSON.stringify({ files, kind: manifest.kind, renderer: null, createdAt, deviceId });

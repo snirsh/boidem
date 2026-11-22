@@ -1,5 +1,3 @@
-// Site-content rules shared by the tar validator and the deploy manifest validator.
-
 export type EntryKind = 'file' | 'dir';
 export type RuleCode = 'bad-path' | 'duplicate-path' | 'path-collision' | 'missing-index-html';
 

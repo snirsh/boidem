@@ -7,7 +7,6 @@ import { memoryStore, type MemoryStore } from '../src/storage/memory.js';
 import { createSiteStore, parseSlugRecord } from '../src/storage/store.js';
 import { APP_SECURITY, pick, SITE_SECURITY } from './serve/fixtures.js';
 
-// Generated per run; obviously not a real key.
 const master = randomBytes(32);
 const NOW = Date.UTC(2026, 10, 22, 12);
 const DAY_KEY = 'stats/2026-11-22.json';
@@ -440,7 +439,7 @@ describe('finalize', () => {
     const other = await proposeOnly(deps, 't', files);
     const [payload, sig] = ticket.split('.');
     const forged = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    forged.missing = '';
+    forged.missingBitmap = '';
     const tampered = `${Buffer.from(JSON.stringify(forged)).toString('base64url')}.${sig}`;
     for (const res of [
       await finalizeWith(deps, tampered),
