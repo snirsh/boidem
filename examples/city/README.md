@@ -36,7 +36,7 @@ The response uses `Content-Security-Policy: sandbox allow-scripts allow-forms al
 ## What is simulated
 
 - A deterministic PRNG lays out a 22 × 22 street grid with avenues, a downtown core, mid-rise districts, a park, and a riverfront. Building boxes and cylinders are instanced; windows are drawn in the facade shader.
-- Window occupancy shifts between home and office schedules. Per-window hashes choose warmth, curtains, blinds, brightness and occasional flicker. Towers have varied setbacks, crowns, antennas and blinking aviation lights.
+- Window occupancy shifts between home and office schedules. Per-window hashes choose warmth, curtains, blinds, brightness and occasional flicker. Towers come as square shafts with setbacks, tapering obelisks or faceted round drums. Their crowns include pyramids, spires, stepped tops, masts, lit glass lanterns and blinking aviation lights. One landmark tower anchors the skyline. It rises from the downtown peak, narrows in three lit steps and ends in a cold-white lantern and needle.
 - Cars follow both directions of the street grid on the GPU, with headlights, taillights and a slowdown just before intersections.
 - An art-directed sun and moon cross a blue day, gold-hour sky, violet dusk and starry night in about two and a half minutes. The city glow, streetlamps, shadows and window occupancy follow the time.
 - Clear, overcast, rain, fog and snow ease between states. Rain darkens and reflects roads through a planar reflection pass; fog softens the distance; snow collects on ledges and roads.
