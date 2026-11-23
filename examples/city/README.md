@@ -39,8 +39,8 @@ The response uses `Content-Security-Policy: sandbox allow-scripts allow-forms al
 - Window occupancy shifts between home and office schedules. Per-window hashes choose warmth, curtains, blinds, brightness and occasional flicker. Towers come as square shafts with setbacks, tapering obelisks or faceted round drums. Their crowns include pyramids, spires, stepped tops, masts, lit glass lanterns and blinking aviation lights. One landmark tower anchors the skyline. It rises from the downtown peak, narrows in three lit steps and ends in a cold-white lantern and needle.
 - Cars follow both directions of the street grid on the GPU, with headlights, taillights and a slowdown just before intersections.
 - An art-directed sun and moon cross a blue day, gold-hour sky, violet dusk and starry night in about two and a half minutes. The city glow, streetlamps, shadows and window occupancy follow the time.
-- Clear, overcast, rain, fog and snow ease between states. Rain darkens and reflects roads through a planar reflection pass; fog softens the distance; snow collects on ledges and roads.
-- The renderer uses HDR where supported, bloom, an ACES filmic grade, aerial haze, vignette and grain. An RGBA8 framebuffer path covers devices without float color targets. A measured quality ladder adjusts resolution and effects. Paused and reduced-motion states render on demand.
+- Clear, overcast, rain, fog and snow ease between states. Rain darkens and reflects roads through a planar reflection pass; fog softens the distance; snow settles on roofs, ledges and roads.
+- The renderer uses HDR where supported, bloom, an ACES filmic grade, aerial haze, vignette and grain. An RGBA8 framebuffer path covers devices without float color targets. A measured quality ladder adjusts resolution and effects. Paused and reduced-motion states render on demand. A worker checks the renderer before the page creates its own context. Browsers that draw WebGL in software get the labelled still, because they could not run the city smoothly.
 
 ## Credits and license
 
