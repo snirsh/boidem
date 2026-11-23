@@ -72,8 +72,7 @@ body {
   color: var(--ink);
   font-size: 14px;
   line-height: 1.5;
-  text-shadow: 0 1px 8px #05070b;
-  background: linear-gradient(90deg, rgb(5 7 11 / .88), rgb(5 7 11 / .56) 76%, transparent);
+  text-shadow: 0 1px 3px #05070b, 0 3px 16px rgb(5 7 11 / .9);
 }
 
 .caption {
@@ -81,10 +80,8 @@ body {
   top: calc(var(--pad) + env(safe-area-inset-top));
   left: var(--pad);
   pointer-events: none;
-  text-shadow: 0 1px 12px rgb(0 0 0 / .8);
-  background: linear-gradient(110deg, rgb(5 7 11 / .62), rgb(5 7 11 / .18) 78%, transparent);
-  padding: 10px 22px 12px 0;
-  border-radius: 0 0 18px 0;
+  text-shadow: 0 1px 3px rgb(0 0 0 / .9), 0 4px 22px rgb(0 0 0 / .65);
+  padding: 10px 0 12px;
 }
 .caption h1 {
   margin: 0;
@@ -101,6 +98,13 @@ body {
   font-variant-numeric: tabular-nums;
 }
 .caption p span + span::before { content: "·"; margin: 0 .7em; color: var(--ink-3); }
+.explore-hint {
+  margin: 8px 0 0;
+  color: var(--ink-2);
+  font-size: 11px;
+  letter-spacing: .03em;
+  text-transform: none;
+}
 
 .panel {
   position: fixed;
@@ -147,6 +151,7 @@ button svg { width: 16px; height: 16px; flex: none; }
 .panel[data-open="false"] .toggle { padding: 0 18px 0 14px; width: auto; }
 .pause { border-color: transparent; }
 .bar { display: flex; gap: 2px; }
+.panel-title { display: none; }
 .panel[data-open="false"] .toggle .when-closed { display: inline; }
 .panel[data-open="false"] .toggle svg { transform: rotate(180deg); }
 
@@ -287,17 +292,19 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
   .ctl { flex-wrap: wrap; row-gap: 10px; max-width: 640px; }
 }
 @media (max-width: 720px) {
-  .panel { right: var(--pad); bottom: calc(var(--pad) + 40px + env(safe-area-inset-bottom)); flex-direction: column-reverse; align-items: stretch; padding: 12px 14px 14px; }
+  .panel { right: var(--pad); bottom: calc(var(--pad) + 40px + env(safe-area-inset-bottom)); flex-direction: column; align-items: stretch; padding: 12px 14px 14px; }
   .panel[data-open="false"] { right: auto; flex-direction: row; padding: 4px; }
-  .panel .bar { align-self: flex-start; }
+  .panel .bar { align-self: stretch; width: 100%; align-items: center; justify-content: space-between; }
+  .panel[data-open="false"] .bar { width: auto; }
+  .panel[data-open="true"] .panel-title { display: block; flex: 1; margin-left: 6px; font-size: 11px; letter-spacing: .14em; text-transform: uppercase; color: var(--ink-2); }
   .ctl { flex-direction: column; align-items: stretch; gap: 14px; max-width: none; }
   .time-row input[type="range"] { flex: 1; width: auto; }
   .seg span { min-width: 0; padding: 0 4px; }
   .actions { flex-wrap: wrap; }
   .actions #newcity { flex: 1; }
-  .keys-wrap { display: none; }
   footer { bottom: calc(var(--pad) - 12px + env(safe-area-inset-bottom)); }
 }
+@media (pointer: coarse) { .keys-wrap { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
@@ -305,7 +312,8 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
 </head>
 <body>
 <main>
-<canvas id="gl" tabindex="0" role="img" aria-label="A live, procedurally generated city. Drag or use arrow keys to orbit; scroll, pinch, or use plus and minus to zoom. Focus this scene to use the documented city shortcuts."></canvas>
+<canvas id="gl" tabindex="0" role="application" aria-label="Interactive city scene" aria-describedby="scene-description"></canvas>
+<p class="sr-only" id="scene-description">A seeded, animated city with a river, lit windows, moving traffic, day and night, and changing weather. Drag or use arrow keys to orbit. Scroll, pinch, or use plus and minus to zoom. The seed, time, and weather are shown above; the controls update this scene.</p>
 
 <figure id="fallback" hidden>
   <img data-src="still.webp" loading="lazy" decoding="async" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
@@ -316,11 +324,13 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
 <header class="caption">
   <h1>a living procedural city</h1>
   <p><span id="m-seed">seed</span><span id="m-time">--:--</span><span id="m-wx">clear</span></p>
+  <p class="explore-hint">drag to explore · scroll to zoom</p>
 </header>
 
 <section class="panel" id="panel" data-open="false" aria-labelledby="panel-title">
   <h2 class="sr-only" id="panel-title">City controls</h2>
   <div class="bar">
+    <span class="panel-title">City controls</span>
     <button type="button" id="pause" class="icon-btn pause" aria-label="Pause motion">
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" id="pause-icon"><rect x="4" y="3" width="2.6" height="10" rx="1"/><rect x="9.4" y="3" width="2.6" height="10" rx="1"/></svg>
     </button>
