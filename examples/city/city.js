@@ -340,8 +340,33 @@
       const w = x1 - x0;
       const d = z1 - z0;
       addFootprint(x0, z0, x1, z1, H + 5);
-      piece(cx, cz, 0, H, w, d, 1, style, s, 1, H, KIND.body);
-      roofClutter(cx, cz, H, w, d, style, s, true);
+      // Facade coordinates are world height, so stacked pieces share one
+      // window grid: a stone base, a set-back top storey, a cornice or a
+      // slate hip roof break up the box without breaking the facade.
+      let y = 0;
+      if (H > 13 && style !== STYLE.stone && R() < 0.4) {
+        y = 7.9;
+        piece(cx, cz, 0, y, w, d, 1, STYLE.stone, s, 1, H, KIND.body);
+      }
+      const narrow = Math.min(w, d) < 24;
+      const form = R();
+      if (H > 16 && form < 0.28) {
+        const top = H - 3.4;
+        piece(cx, cz, y, top - y, w, d, 1, style, s, 1, H, KIND.body);
+        piece(cx, cz, top - 0.5, 1, w + 0.8, d + 0.8, 1, STYLE.stone, s, 0, H, KIND.cap);
+        const sw = w * (0.6 + R() * 0.2);
+        const sd = d * (0.6 + R() * 0.2);
+        piece(cx + (R() - 0.5) * (w - sw), cz + (R() - 0.5) * (d - sd), top + 0.5, H - top - 0.5, sw, sd, 1, style, s, 1, H, KIND.body);
+        roofClutter(cx, cz, H, sw, sd, style, s, false);
+      } else if (narrow && style === STYLE.brick && form < 0.7) {
+        piece(cx, cz, y, H - y, w, d, 1, style, s, 1, H, KIND.body);
+        const rh = Math.min(w, d) * (0.3 + R() * 0.2);
+        piece(cx, cz, H, rh, w + 0.6, d + 0.6, 0.2 + R() * 0.15, style, s, 0, H + rh, KIND.roof);
+      } else {
+        piece(cx, cz, y, H - y, w, d, 1, style, s, 1, H, KIND.body);
+        if (R() < 0.55) piece(cx, cz, H - 0.5, 1.1, w + 0.9, d + 0.9, 1, STYLE.stone, s, 0, H + 0.6, KIND.cap);
+        roofClutter(cx, cz, H + 0.6, w, d, style, s, true);
+      }
     }
 
     // Splits [a, b] into pieces between minW and maxW wide.
@@ -612,8 +637,8 @@ vec3 skyColor(vec3 d) {
   vec2 core = uCityCenter - uCamPos.xz;
   vec2 ray = d.xz;
   float towardCore = max(dot(ray * inversesqrt(max(dot(ray, ray), 1e-4)), core * inversesqrt(max(dot(core, core), 1e-4))), 0.);
-  float cityDome = .3 + .7 * pow(towardCore, 6.);
-  col += uGlowCol * (7.5 * exp(-max(y, 0.) * 16.) + 1.2 * exp(-max(y, 0.) * 4.)) * cityDome;
+  float cityDome = .1 + .9 * pow(towardCore, 4.);
+  col += uGlowCol * (9. * exp(-max(y, 0.) * 30.) + .3 * exp(-max(y, 0.) * 10.)) * cityDome;
   return col;
 }
 
@@ -748,7 +773,8 @@ void main() {
   else if (style == 5) { alb = vec3(.1, .12, .14); cell = vec2(1.45, 4.2); win = vec2(.9, .8); glassy = 1.; office = true; }
   else                 { alb = vec3(.24, .17, .12); cell = vec2(1.); win = vec2(0.); glassy = 0.; office = false; }
 
-  bool roof = n.y > .7;
+  // Hip roofs count as roof down to a 63 degree pitch, so slate and snow reach them.
+  bool roof = n.y > (kind == 2 ? .45 : .7);
   bool hasWin = vC.y > .5 && !roof;
   float cols = max(1., floor(vF.z / cell.x + .5));
   cell.x = vF.z / cols;
@@ -1568,6 +1594,7 @@ void main() {
   }
 
   function finishProgram(prog) {
+    if (prog.uniforms) return; // a restore mid-boot can finalize twice
     if (!gl.getProgramParameter(prog.p, gl.LINK_STATUS)) {
       const log = gl.getShaderInfoLog(prog.v) + '\n' + gl.getShaderInfoLog(prog.f) + '\n' + gl.getProgramInfoLog(prog.p);
       gl.detachShader(prog.p, prog.v);
@@ -1829,6 +1856,20 @@ void main() {
     }
   }
 
+  // Resizing the drawing buffer waits for the GPU process, so the canvas is
+  // sized before any program links are queued and only touched on change.
+  function sizeCanvas() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const tier = TIERS[state.tier];
+    // The canvas keeps a sharper backbuffer than the scene except on the
+    // lowest tier, where even the composite pass has to get cheaper.
+    const canvasScale = dpr * (tier.canvas || Math.max(state.dynScale, 0.75));
+    const w = Math.round(Math.max(1, canvas.clientWidth) * canvasScale);
+    const h = Math.round(Math.max(1, canvas.clientHeight) * canvasScale);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
+  }
+
   function allocTargets() {
     clearTargets(G.targets);
     const T = G.targets;
@@ -1839,11 +1880,7 @@ void main() {
     const s = dpr * state.dynScale;
     const w = Math.max(16, Math.round(cssW * s));
     const h = Math.max(16, Math.round(cssH * s));
-    // The canvas keeps a sharper backbuffer than the scene except on the
-    // lowest tier, where even the composite pass has to get cheaper.
-    const canvasScale = dpr * (tier.canvas || Math.max(state.dynScale, 0.75));
-    canvas.width = Math.round(cssW * canvasScale);
-    canvas.height = Math.round(cssH * canvasScale);
+    sizeCanvas();
     try {
       const samples = Math.min(tier.msaa, G.maxSamples);
       const useMsaa = samples > 1 && G.hdr.msaaOk;
@@ -1896,6 +1933,13 @@ void main() {
     G.renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     G.vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
     G.software = SOFTWARE_RE.test(G.renderer);
+    // Software rasterisers (SwiftShader, llvmpipe) start on the bottom rung
+    // and measure themselves before the city is shown for good.
+    if (G.software) {
+      state.tier = TIERS.length - 1;
+      state.dynScale = TIERS[state.tier].scale;
+    }
+    sizeCanvas();
 
     G.progs = {
       bld: createProgram('buildings', BLD_VS, BLD_FS),
@@ -1919,60 +1963,49 @@ void main() {
     return true;
   }
 
-  // Resolves once every program has linked (without blocking when the
-  // parallel compile extension is present).
+  // Calls cb once the GPU process has executed every command queued so far,
+  // so a synchronous call (LINK_STATUS, checkFramebufferStatus) made then does
+  // not wait behind earlier uploads and clears. getSyncParameter never blocks.
+  function afterGpu(cb) {
+    const generation = glGeneration;
+    const context = gl;
+    const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    gl.flush();
+    const poll = () => {
+      if (generation !== glGeneration || context.isContextLost()) return;
+      if (gl.getSyncParameter(fence, gl.SYNC_STATUS) !== gl.SIGNALED) return setTimeout(poll, 8);
+      gl.deleteSync(fence);
+      cb();
+    };
+    setTimeout(poll, 0);
+  }
+
+  // Resolves once every program has linked, finalizing one program per task,
+  // each only once the driver can answer without blocking.
   function whenProgramsReady(cb) {
     const generation = glGeneration;
     const context = gl;
     const progs = Object.values(G.progs);
-    const done = () => progs.every((p) => gl.getProgramParameter(p.p, G.parallel.COMPLETION_STATUS_KHR));
-    const failed = (error) => {
-      if (context.isContextLost()) {
-        state.contextLost = true;
-        return;
-      }
-      console.error(error);
-      showFallback();
-    };
-    const finish = () => {
+    let i = 0;
+    const step = () => {
       if (generation !== glGeneration || context.isContextLost()) return;
+      if (G.parallel && !gl.getProgramParameter(progs[i].p, G.parallel.COMPLETION_STATUS_KHR)) return setTimeout(step, 16);
       try {
-        progs.forEach(finishProgram);
+        finishProgram(progs[i++]);
       } catch (e) {
-        failed(e);
+        if (context.isContextLost()) state.contextLost = true;
+        else {
+          console.error(e);
+          showFallback();
+        }
         return;
       }
+      if (i < progs.length) return G.parallel ? setTimeout(step, 0) : afterGpu(step);
       G.ready = true;
       cb();
     };
-    if (!G.parallel) {
-      // Without KHR_parallel_shader_compile, LINK_STATUS may block until the
-      // driver finishes compiling. Finalize one program per task so 11
-      // completed links cannot monopolize a single boot frame.
-      let i = 0;
-      const finishOne = () => {
-        if (generation !== glGeneration || context.isContextLost()) return;
-        try {
-          finishProgram(progs[i++]);
-        } catch (e) {
-          failed(e);
-          return;
-        }
-        if (i < progs.length) setTimeout(finishOne, 0);
-        else {
-          G.ready = true;
-          cb();
-        }
-      };
-      setTimeout(finishOne, 0);
-      return;
-    }
-    const poll = () => {
-      if (generation !== glGeneration || context.isContextLost()) return;
-      if (done()) finish();
-      else setTimeout(poll, 16);
-    };
-    poll();
+    if (G.parallel) setTimeout(step, 0);
+    else afterGpu(step);
   }
 
   // ------------------------------------------------------------ 5. simulation
@@ -2871,8 +2904,10 @@ void main() {
     });
     canvas.addEventListener('webglcontextrestored', () => {
       state.contextLost = false;
-      if (initGL() && allocTargets()) {
-        makeDummyShadow();
+      if (!initGL()) return;
+      makeDummyShadow();
+      afterGpu(() => {
+        if (!allocTargets()) return;
         whenProgramsReady(() => {
           if (!state.booted && bootPart) {
             bootPart('programs');
@@ -2883,7 +2918,7 @@ void main() {
           } else if (animating()) startLoop();
           else requestFrame();
         });
-      }
+      });
     });
     window.addEventListener('hashchange', () => {
       const m = /(?:^|[&#])seed=(\d+)/.exec(location.hash);
@@ -3130,17 +3165,13 @@ void main() {
 
   function startGL() {
     if (!initGL()) return showFallback();
-    // Software rasterisers (SwiftShader, llvmpipe) start on the bottom rung
-    // and measure themselves before the city is shown for good.
     if (G.software) {
-      state.tier = TIERS.length - 1;
-      state.dynScale = TIERS[state.tier].scale;
       if (state.reduced) state.softwarePath = "live-on-demand";
       else state.softwareMeasure = { start: 0, dts: [] };
     }
     makeDummyShadow();
-    // Shaders compile while the city is built in slices, and render targets
-    // allocate in a task of their own; the first frame waits for all three.
+    // Shaders link while the city is built in slices; render targets and
+    // program finalization follow the build. The first frame waits for all three.
     // A context lost mid-boot re-runs the GL parts on restore (bootPart).
     const parts = { city: false, programs: false, targets: false };
     bootPart = (part) => {
@@ -3157,15 +3188,21 @@ void main() {
       state.keys = cameraKeys();
       if (!state.contextLost) buildCityBuffers();
       bootPart('city');
+      // Synchronous GL calls wait for every queued program link, and without
+      // KHR_parallel_shader_compile nothing reports when linking ends, so
+      // they start only after the sliced city build has covered it.
+      if (!state.contextLost && !parts.targets) {
+        afterGpu(() => {
+          if (!allocTargets()) return;
+          bootPart('targets');
+          whenProgramsReady(() => bootPart('programs'));
+        });
+      }
       if (state.booted && G && G.ready && G.targets.scene && !state.contextLost) {
         if (animating()) startLoop();
         else requestFrame();
       }
     });
-    whenProgramsReady(() => bootPart('programs'));
-    setTimeout(() => {
-      if (!state.contextLost && allocTargets()) bootPart('targets');
-    }, 0);
   }
 
   boot();
