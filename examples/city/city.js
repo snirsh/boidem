@@ -2980,6 +2980,8 @@ void main() {
   }
 
   function showFallback(reason) {
+    const active = document.activeElement;
+    const focusInside = canvas.contains(active) || ui.panel.contains(active);
     state.softwareFallback = reason === 'software';
     state.stillShown = true;
     if (rafId) cancelAnimationFrame(rafId);
@@ -3000,9 +3002,13 @@ void main() {
     const source = $('fallback').querySelector('source');
     if (source?.dataset.srcset && !source.srcset) source.srcset = source.dataset.srcset;
     if (!image.getAttribute('src')) image.setAttribute('src', image.dataset.src);
-    canvas.hidden = true;
     $('fallback').hidden = false;
+    if (focusInside && state.softwareFallback) ui.runLive.focus();
+    canvas.hidden = true;
     ui.panel.hidden = true;
+    ui.announce.textContent = state.softwareFallback
+      ? `Switched to a still image: this browser draws WebGL in software at ${Math.round(state.softwareProbe.medianFps)} fps. Run live anyway is available.`
+      : 'Switched to a still image: this browser cannot run the live city.';
     document.documentElement.dataset.fallback = '1';
     document.documentElement.dataset.ready = '1';
   }
