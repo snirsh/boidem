@@ -119,8 +119,12 @@
   const lineAt = (i) => -HALF + i * P;
   const inRiver = (z) => z > RIVER0 - 4 && z < RIVER1 + 4;
 
-  const STYLE = { glass: 0, stone: 1, brick: 2, ribbon: 3, deco: 4 };
-  const KIND = { body: 0, cap: 1, roof: 2, mast: 3 };
+  const STYLE = { glass: 0, stone: 1, brick: 2, ribbon: 3, deco: 4, hero: 5 };
+  const KIND = { body: 0, cap: 1, roof: 2, mast: 3, lantern: 4 };
+  // Round towers and water tanks share one faceted prism; its perimeter per
+  // unit width wraps the facade window grid.
+  const CYL_SIDES = 10;
+  const CYL_PERIM = CYL_SIDES * Math.sin(Math.PI / CYL_SIDES);
   const FLOATS_PER_PIECE = 12;
   const FLOATS_PER_GLOW = 8;
   const FLOATS_PER_CAR = 8;
@@ -162,6 +166,10 @@
       boxes.push(x, z, y0, h, w, d, taper, style, s, win, topY, kind);
       if (win) windows += Math.round(((2 * (w + d)) / 2.6) * (h / 3.6));
     }
+    function drum(x, z, y0, h, w, taper, style, s, win, topY, kind) {
+      cyls.push(x, z, y0, h, w, w, taper, style, s, win, topY, kind);
+      if (win) windows += Math.round(((CYL_PERIM * w) / 2.6) * (h / 3.6));
+    }
     function light(x, y, z, size, col, type, phase) {
       glows.push(x, y, z, size, col[0], col[1], col[2], type + phase);
     }
@@ -187,6 +195,18 @@
       }
     }
 
+    // A glass crown of lit fins, topped by a short mast.
+    function lantern(round, cx, cz, y, w, d, style, s) {
+      const lh = clamp(Math.min(w, d) * 0.5, 10, 22);
+      if (round) drum(cx, cz, y, lh, w * 0.82, 0.86, style, s, 0, y + lh, KIND.lantern);
+      else piece(cx, cz, y, lh, w * 0.82, d * 0.82, 0.86, style, s, 0, y + lh, KIND.lantern);
+      const mh = 10 + R() * 16;
+      piece(cx, cz, y + lh, mh, 1.4, 1.4, 0.3, STYLE.stone, s, 0, y + lh + mh, KIND.mast);
+      aviation(cx, y + lh + mh + 0.5, cz);
+    }
+
+    // Three forms: square shafts with setbacks, tapering obelisks, and
+    // faceted round drums. Crowns follow the form.
     function tower(x0, z0, x1, z1, H, style) {
       // Keep facade hashes inside mediump's useful range on mobile GPUs.
       const s = R();
@@ -195,24 +215,36 @@
       let w = x1 - x0;
       let d = z1 - z0;
       buildings++;
-      const setbacks = H > 80 && R() < 0.75;
+      const form = H > 130 ? pick(R(), [['box', 5], ['round', 1.5], ['taper', 1.3]]) : H > 80 ? pick(R(), [['box', 6], ['taper', 1]]) : 'box';
+      const round = form === 'round';
+      if (round) w = d = Math.min(w, d) * 1.04;
+      const taper = form === 'taper' ? 0.86 + R() * 0.05 : round ? 0.97 : 1;
+      const setbacks = H > 80 && R() < (form === 'box' ? 0.75 : 0.6);
       let y = 0;
       let segs = setbacks ? 2 + Math.floor(R() * 2) : 1;
       if (H > 260) segs = Math.max(segs, 3);
       const fr = segs === 1 ? [1] : segs === 2 ? [0.55 + R() * 0.15, 1] : [0.3 + R() * 0.1, 0.65 + R() * 0.1, 1];
       for (let i = 0; i < segs; i++) {
         const top = H * fr[i];
-        piece(cx, cz, y, top - y, w, d, 1, style, s, 1, H, KIND.body);
+        if (round) drum(cx, cz, y, top - y, w, taper, style, s, 1, H, KIND.body);
+        else piece(cx, cz, y, top - y, w, d, taper, style, s, 1, H, KIND.body);
         y = top;
-        const shrink = 0.72 + R() * 0.16;
+        w *= taper;
+        d *= taper;
+        const shrink = form === 'box' ? 0.72 + R() * 0.16 : 0.9 + R() * 0.05;
         if (i < segs - 1) {
           w *= shrink;
           d *= shrink;
         }
       }
-      const crown = H < 110 ? 'flat' : pick(R(), [['flat', 2], ['pyramid', 2], ['spire', 2], ['stepped', 2], ['masts', 1]]);
-      if (crown === 'flat') {
-        roofClutter(cx, cz, H, w, d, style, s, H < 90);
+      const crowns = round
+        ? [['lantern', 3], ['spire', 2], ['flat', 1]]
+        : [['flat', 2], ['pyramid', form === 'taper' ? 3 : 2], ['spire', 2], ['stepped', form === 'box' ? 2 : 0], ['masts', 1], ['lantern', Math.min(w, d) < 38 ? 1.5 : 0]];
+      const crown = H < 110 ? 'flat' : pick(R(), crowns);
+      if (crown === 'lantern') {
+        lantern(round, cx, cz, H, w, d, style, s);
+      } else if (crown === 'flat') {
+        if (!round) roofClutter(cx, cz, H, w, d, style, s, H < 90);
         if (H > 140) {
           aviation(cx - w / 2 + 1, H + 1, cz - d / 2 + 1);
           aviation(cx + w / 2 - 1, H + 1, cz + d / 2 - 1);
@@ -225,7 +257,8 @@
         const cw = w * 0.55;
         const cd = d * 0.55;
         const ch = H * 0.06;
-        piece(cx, cz, H, ch, cw, cd, 0.8, style, s, 1, H + ch, KIND.cap);
+        if (round) drum(cx, cz, H, ch, cw, 0.8, style, s, 1, H + ch, KIND.cap);
+        else piece(cx, cz, H, ch, cw, cd, 0.8, style, s, 1, H + ch, KIND.cap);
         const sh = H * (0.12 + R() * 0.14);
         piece(cx, cz, H + ch, sh, 2.6, 2.6, 0.12, STYLE.stone, s, 0, H + ch + sh, KIND.mast);
         aviation(cx, H + ch + sh + 0.5, cz);
@@ -253,6 +286,34 @@
         }
       }
     }
+
+    // The landmark: a stone podium, a faceted glass drum that narrows in
+    // three breaths with a lit ring at each, a tall lantern and a needle.
+    // It sits on the block nearest the downtown peak, and its body rises a
+    // quarter above the tallest supertall, so the flyover has an anchor.
+    const HERO_H = 450;
+    function hero(x0, z0, x1, z1) {
+      const s = R();
+      const cx = (x0 + x1) / 2;
+      const cz = (z0 + z1) / 2;
+      buildings++;
+      const pod = 30;
+      piece(cx, cz, 0, pod, x1 - x0, z1 - z0, 1, STYLE.stone, s, 1, pod, KIND.body);
+      let w = Math.min(x1 - x0, z1 - z0) * 0.8;
+      let y = pod;
+      for (const top of [200, 320, 400]) {
+        drum(cx, cz, y, top - y, w, 0.95, STYLE.hero, s, 1, top, KIND.body);
+        w *= 0.95 * 0.88;
+        y = top;
+        aviation(cx + w * 0.55, top + 1, cz);
+        aviation(cx - w * 0.55, top + 1, cz);
+      }
+      drum(cx, cz, y, HERO_H - y, w, 0.78, STYLE.hero, s, 0, HERO_H, KIND.lantern);
+      const nh = 95;
+      piece(cx, cz, HERO_H, nh, 3.4, 3.4, 0.08, STYLE.stone, s, 0, HERO_H + nh, KIND.mast);
+      aviation(cx, HERO_H + nh + 0.5, cz);
+    }
+    const heroBlock = [Math.floor((downtown.x + HALF) / P), Math.floor((downtown.z + HALF) / P)];
 
     function lowRise(x0, z0, x1, z1, H, style) {
       const s = Math.floor(R() * 1e6);
@@ -285,6 +346,7 @@
       const z1 = lineAt(bz + 1) - streetW(bz + 1) / 2 - 3;
       const cx = (x0 + x1) / 2;
       const cz = (z0 + z1) / 2;
+      if (!far && bx === heroBlock[0] && bz === heroBlock[1]) return hero(x0, z0, x1, z1);
       const g1 = Math.exp(-((cx - downtown.x) ** 2 + (cz - downtown.z) ** 2) / (2 * 300 ** 2));
       const g2 = 0.5 * Math.exp(-((cx - midtown.x) ** 2 + (cz - midtown.z) ** 2) / (2 * 240 ** 2));
       let dens = far ? 0.1 + 0.22 * Math.exp(-((cx - downtown.x * 0.5) ** 2) / (2 * 500 ** 2)) : Math.max(g1, g2);
@@ -308,7 +370,7 @@
           const fz1 = lz1 - inset;
           const fp = Math.min(fx1 - fx0, fz1 - fz0);
           let H = 70 + 330 * Math.pow(dens, 1.6) * Math.pow(R(), 0.8);
-          if (g1 > 0.82 && R() < 0.35) H = 320 + R() * 110;
+          if (g1 > 0.82 && R() < 0.35) H = 280 + R() * 80;
           H = Math.min(H, fp * 9.5);
           const style = pick(R(), [[STYLE.glass, 4], [STYLE.ribbon, 1.5], [STYLE.deco, 2.5], [STYLE.stone, 2]]);
           tower(fx0, fz0, fx1, fz1, H, style);
@@ -403,7 +465,8 @@
     }
     for (let i = FAR0; i <= FAR1; i++) lanes(0, i, -HALF, N * P);
     yield;
-    // Shuffle so that drawing a prefix (lower quality tiers) thins traffic evenly.
+    // Shuffle so that drawing a prefix (lower quality tiers) thins traffic
+    // evenly. This tail yields in bounded batches like the rest of the build.
     const nCars = cars.length / FLOATS_PER_CAR;
     for (let i = nCars - 1; i > 0; i--) {
       const j = Math.floor(R() * (i + 1));
@@ -412,26 +475,49 @@
         cars[i * FLOATS_PER_CAR + k] = cars[j * FLOATS_PER_CAR + k];
         cars[j * FLOATS_PER_CAR + k] = t;
       }
+      if (i % 1500 === 0) yield;
     }
+    const carArr = new Float32Array(cars);
+    yield;
 
     // Core pieces first, roof clutter last, so low tiers can draw a prefix.
-    const core = [];
-    const clutter = [];
-    for (let i = 0; i < boxes.length; i += FLOATS_PER_PIECE) {
-      (boxes[i + 11] === KIND.roof ? clutter : core).push(...boxes.slice(i, i + FLOATS_PER_PIECE));
+    const nPieces = boxes.length / FLOATS_PER_PIECE;
+    let nCore = 0;
+    for (let i = 0; i < nPieces; i++) if (boxes[i * FLOATS_PER_PIECE + 11] !== KIND.roof) nCore++;
+    const boxArr = new Float32Array(boxes.length);
+    let core = 0;
+    let clutter = nCore;
+    for (let i = 0; i < nPieces; i++) {
+      const src = i * FLOATS_PER_PIECE;
+      const dst = (boxes[src + 11] === KIND.roof ? clutter++ : core++) * FLOATS_PER_PIECE;
+      for (let k = 0; k < FLOATS_PER_PIECE; k++) boxArr[dst + k] = boxes[src + k];
+      if (i % 4000 === 3999) yield;
+    }
+    yield;
+    // Round tower bodies first, water tanks last, for the same prefix draw.
+    const cylArr = new Float32Array(cyls.length);
+    let nCyl = 0;
+    let nCylCore = 0;
+    for (const roofPass of [false, true]) {
+      for (let i = 0; i < cyls.length; i += FLOATS_PER_PIECE) {
+        if ((cyls[i + 11] === KIND.roof) !== roofPass) continue;
+        cylArr.set(cyls.slice(i, i + FLOATS_PER_PIECE), nCyl++ * FLOATS_PER_PIECE);
+      }
+      if (!roofPass) nCylCore = nCyl;
     }
     return {
       seed,
       downtown,
-      nCore: core.length / FLOATS_PER_PIECE,
+      nCore,
+      nCylCore,
       park: park ? [park.x0, park.z0, park.x1, park.z1] : [0, 0, 0, 0],
-      boxes: new Float32Array(core.concat(clutter)),
-      cyls: new Float32Array(cyls),
+      boxes: boxArr,
+      cyls: cylArr,
       glows: new Float32Array(glows),
-      cars: new Float32Array(cars),
+      cars: carArr,
       counts: {
         buildings,
-        pieces: boxes.length / FLOATS_PER_PIECE + cyls.length / FLOATS_PER_PIECE,
+        pieces: nPieces + cyls.length / FLOATS_PER_PIECE,
         windows,
         cars: nCars,
         lights: glows.length / FLOATS_PER_GLOW,
@@ -453,7 +539,8 @@
         if (performance.now() - t0 > 6) return setTimeout(step, 0);
       }
     };
-    step();
+    // Start in a task of its own, not inside script evaluation or a click.
+    setTimeout(step, 0);
   }
 
   // -------------------------------------------------------------- 3. shaders
@@ -535,6 +622,7 @@ layout(location = 1) in vec3 aNor;
 layout(location = 2) in vec4 iA;  // x z y0 h
 layout(location = 3) in vec4 iB;  // w d taper style
 layout(location = 4) in vec4 iC;  // seed windows topY kind
+uniform float uCyl;  // 1 while drawing the faceted round prisms
 out vec3 vW;
 out vec3 vN;
 out vec3 vF;
@@ -552,6 +640,12 @@ void main() {
   float u, fw;
   if (abs(aNor.x) > .5) { u = (aNor.x > 0. ? -lp.z : lp.z) + iB.y * .5; fw = iB.y; }
   else { u = (aNor.z > 0. ? lp.x : -lp.x) + iB.x * .5; fw = iB.x; }
+  if (uCyl > .5) {
+    // Wrap around the drum: face-centre angle plus the offset along the face.
+    float a = atan(aNor.z, aNor.x);
+    fw = ${CYL_PERIM.toFixed(5)} * iB.x;
+    u = (a < 0. ? a + 6.2831853 : a) / 6.2831853 * fw + dot(lp.xz, vec2(-aNor.z, aNor.x));
+  }
   vF = vec3(u, wp.y, fw);
   vW = wp;
   vN = n;
@@ -590,7 +684,7 @@ out vec4 outColor;
 vec3 crownTint(float h) {
   if (h < .7) return vec3(1., .74, .44);
   if (h < .86) return vec3(.9, .94, 1.);
-  if (h < .94) return vec3(.55, .82, 1.);
+  if (h < .94) return vec3(1., .9, .78);
   return vec3(1., .5, .4);
 }
 
@@ -609,6 +703,7 @@ void main() {
   else if (style == 2) { alb = mix(vec3(.3, .14, .09), vec3(.42, .25, .17), h1);   cell = vec2(3. + h2 * .7, 3.15); win = vec2(.42, .58); glassy = 0.; office = false; }
   else if (style == 3) { alb = mix(vec3(.5, .5, .48), vec3(.66, .64, .6), h1);     cell = vec2(2.3 + h2, 3.7); win = vec2(.97, .44); glassy = .55; office = true; }
   else if (style == 4) { alb = mix(vec3(.46, .41, .33), vec3(.6, .54, .44), h1);   cell = vec2(2.5 + h2 * .5, 3.6); win = vec2(.48, .7); glassy = .15; office = h3 > .45; }
+  else if (style == 5) { alb = vec3(.1, .12, .14); cell = vec2(1.45, 4.2); win = vec2(.9, .8); glassy = 1.; office = true; }
   else                 { alb = vec3(.24, .17, .12); cell = vec2(1.); win = vec2(0.); glassy = 0.; office = false; }
 
   bool roof = n.y > .7;
@@ -743,16 +838,29 @@ void main() {
   float nightRim = pow(max(1. - max(dot(n, V), 0.), 0.), 2.) * uNight;
   col += vec3(.035, .055, .11) * nightRim;
 
-  // Floodlit crowns on the tall towers.
-  if (topY > 120. && !roof) {
+  // Floodlit crowns on the tall towers; the landmark always burns, in its
+  // own cold white that no other tower uses.
+  bool hero = style == 5;
+  if (topY > 120. && !roof && kind != 4) {
     float ht = hash11(seed * 9.1);
-    float span = max(14., topY * .09);
+    float span = hero ? 16. : max(14., topY * .09);
     float band = smoothstep(topY - span, topY, vW.y);
     float capLit = (kind == 1 || kind == 3) ? .55 * exp(-max(vW.y - (topY - 70.), 0.) / 18.) : band * band;
-    vec3 tint = crownTint(ht);
-    float onAt = step(.45, ht);
+    vec3 tint = hero ? vec3(.72, .9, 1.) : crownTint(ht);
+    float onAt = hero ? 1.6 : step(.45, ht);
     col += (alb * 1.4 + .02) * tint * capLit * uWinVis * uLamp * onAt * 1.2;
-    if (style == 0 && kind == 0) col += tint * band * smoothstep(.97, 1., fract(g.y)) * 2.5 * uLamp * onAt;
+    if ((style == 0 || hero) && kind == 0) col += tint * band * smoothstep(.97, 1., fract(g.y)) * 2.5 * uLamp * onAt;
+  }
+
+  // Lantern crowns: a glass drum or box of vertical lit fins that brightens
+  // toward the top. Faintly lit by day, a beacon at night.
+  if (kind == 4 && !roof) {
+    float fin = 1. - smoothstep(.05, .2 + fw.x * .5, abs(fract(vF.x / 2.2) - .5));
+    fin = mix(fin, .3, far);
+    float rise = smoothstep(topY - 70., topY, vW.y);
+    vec3 tint = hero ? vec3(.72, .9, 1.) : crownTint(hash11(seed * 9.1));
+    float on = hero ? 2.4 : step(.2, hash11(seed * 9.1)) * .8;
+    col += tint * ((hero ? .18 : .05) + fin) * mix(.35, 1.2, rise) * on * mix(.06, 1., uLamp) * uWinVis;
   }
 
   col = applyFog(col, vW);
@@ -1402,6 +1510,7 @@ void main() {
       list.push({ name, type: info.type, loc: gl.getUniformLocation(prog.p, info.name) });
     }
     prog.uniforms = list;
+    prog.cylLoc = gl.getUniformLocation(prog.p, 'uCyl');
     gl.detachShader(prog.p, prog.v);
     gl.detachShader(prog.p, prog.f);
     gl.deleteShader(prog.v);
@@ -1499,7 +1608,6 @@ void main() {
     return vao;
   }
 
-  const CYL_SIDES = 10;
   const PIECE_LAYOUT = [[2, 4, 0, 1], [3, 4, 4, 1], [4, 4, 8, 1]];
   const CAR_LAYOUT = [[3, 4, 0, 1], [4, 4, 4, 1]];
 
@@ -1527,6 +1635,7 @@ void main() {
       nBoxes: city.boxes.length / FLOATS_PER_PIECE,
       nCore: city.nCore,
       nCyls: city.cyls.length / FLOATS_PER_PIECE,
+      nCylCore: city.nCylCore,
       nCars: city.cars.length / FLOATS_PER_CAR,
       nGlows: city.glows.length / FLOATS_PER_GLOW,
     };
@@ -1878,7 +1987,7 @@ void main() {
     const k = (x, y, z, tx, ty, tz) => ({ p: [c.x + x, y, c.z + z], t: [c.x + tx, ty, c.z + tz] });
     const riverZ = RIVER1 + 70 - c.z;
     return [
-      k(-300, 120, riverZ + 60, 80, 108, 0),
+      k(-340, 140, riverZ + 230, 80, 165, 0),
       k(-80, 120, 900, 20, 150, -60),
       k(520, 190, 760, 0, 140, -40),
       k(900, 330, 120, 0, 90, -80),
@@ -2043,10 +2152,10 @@ void main() {
     useProgram(G.progs.bld, U);
     gl.bindVertexArray(C.vaos.boxes);
     gl.drawArraysInstanced(gl.TRIANGLES, 0, 30, tier.clutter ? C.nBoxes : C.nCore);
-    if (tier.clutter) {
-      gl.bindVertexArray(C.vaos.cyls);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, CYL_SIDES * 9, C.nCyls);
-    }
+    gl.uniform1f(G.progs.bld.cylLoc, 1);
+    gl.bindVertexArray(C.vaos.cyls);
+    gl.drawArraysInstanced(gl.TRIANGLES, 0, CYL_SIDES * 9, tier.clutter ? C.nCyls : C.nCylCore);
+    gl.uniform1f(G.progs.bld.cylLoc, 0);
 
     const nCars = Math.floor(C.nCars * tier.cars);
     useProgram(G.progs.car, U);
@@ -2354,6 +2463,7 @@ void main() {
     ui.timeOut.textContent = t;
     if (!state.timeDragging) {
       ui.time.value = state.hour.toFixed(2);
+      ui.time.setAttribute('aria-valuetext', t);
     }
     const wx = state.weatherMode === 'auto' ? state.weather : state.weatherMode;
     ui.mWx.textContent = wx;
@@ -2440,7 +2550,6 @@ void main() {
       keysPop.hidden = !open;
       keysBtn.setAttribute('aria-expanded', String(open));
     });
-    ui.time.addEventListener('focus', () => ui.time.setAttribute('aria-valuetext', fmtHour(state.hour)));
     ui.time.addEventListener('pointerdown', () => { state.timeDragging = true; });
     const releaseTimeDrag = () => {
       state.timeDragging = false;
@@ -2704,6 +2813,11 @@ void main() {
     state.seed = seed >>> 0 || 1;
     wireUI();
     updateCaption(true);
+    // Context creation gets a task of its own, apart from script evaluation.
+    setTimeout(startGL, 0);
+  }
+
+  function startGL() {
     if (!initGL()) return showFallback();
     // Software rasterisers (SwiftShader, llvmpipe) start on the bottom rung:
     // a tier change there recompiles pipelines and stalls for seconds.
