@@ -728,7 +728,7 @@ void main() {
   vec3 R = reflect(-V, n);
   float fres = .04 + .96 * pow(1. - max(dot(n, V), 0.), 5.);
   vec3 env = skyColor(normalize(vec3(R.x, max(R.y, .02), R.z)));
-  env = mix(env, env * .25 + uGlowCol * .3, smoothstep(.15, -.2, R.y));
+  env = mix(env, env * .25 + uGlowCol * .3, (1. - smoothstep(-.2, .15, R.y)));
   vec3 spec = uSunCol * pow(max(dot(R, uSunDir), 0.), 220.) * sh * (kind == 0 ? 4. : .6);
   float glassAmt = roof ? 0. : max(wm * (1. - lit * .0), glassy * .85) * (kind == 3 ? 0. : 1.);
   vec3 glass = vec3(.015, .02, .025) * amb + (env * mix(.1 + .22 * glassy, 1., fres) * mix(.6, 1., uWet) + spec) * mix(.55, 1., glassy);
@@ -961,7 +961,7 @@ void main() {
 
   if (water) {
     vec3 deep = vec3(.006, .012, .016) * (uAmb * 4. + .2) + uSunCol * max(uSunDir.y, 0.) * .015;
-    float edge = smoothstep(uCity.z, uCity.z + 6., p.y) * smoothstep(uCity.w, uCity.w - 6., p.y);
+    float edge = smoothstep(uCity.z, uCity.z + 6., p.y) * (1. - smoothstep(uCity.w - 6., uCity.w, p.y));
     col = mix(vec3(.12, .11, .1) * lightIn, deep, edge);
     refl *= edge;
   } else if (p.y > uCity.z - 22. && p.y < uCity.w + 30. && isRoad < .5) {
@@ -990,7 +990,7 @@ vec3 carPlace(float t, out vec2 fwd, out float fade) {
   float a2 = along - .62 * sin(k * along) / k;
   float pos = iL.z > 0. ? iL.w + a2 : iL.w + iM.w - a2;
   fwd = iL.x < .5 ? vec2(iL.z, 0.) : vec2(0., iL.z);
-  fade = smoothstep(0., 40., a2) * smoothstep(iM.w, iM.w - 40., a2);
+  fade = smoothstep(0., 40., a2) * (1. - smoothstep(iM.w - 40., iM.w, a2));
   return iL.x < .5 ? vec3(pos, 0., iL.y) : vec3(iL.y, 0., pos);
 }
 `;
@@ -1131,7 +1131,7 @@ void main() {
   vec3 col;
   float halo = 1. + min(uFogD * 300., 1.6);
   if (head) col = vec3(6., 5., 3.7) * mix(.25, 1.3, smoothstep(-.3, .6, facing));
-  else col = vec3(5.5, .3, .1) * mix(.35, 1.1, smoothstep(.3, -.6, facing));
+  else col = vec3(5.5, .3, .1) * mix(.35, 1.1, (1. - smoothstep(-.6, .3, facing)));
   col *= uHeadOn * fade / (halo * .7 + .3);
   capsule(A, B, .36 * halo, col, 1.15);
 }`;
@@ -1218,8 +1218,10 @@ void main() {
     vec3 lit = uSunCol * (.25 + .25 * pow(max(sdd, 0.), 4.)) * (1. - thick * .5) + uAmb * 1.6;
     float moonSide = pow(max(dot(d, uMoonDir), 0.), 5.);
     vec3 under = uGlowCol * 1.1 * (1. + thick * .5) + uAmb * .8 + vec3(.05, .06, .08) * (.12 + moonSide) * (1. - thick * .6) * (1. - uCloud * .7);
-    vec3 cc = mix(lit, mix(lit, under, .8), uNight) + uSunGlow * pow(max(sdd, 0.), 3.) * .4 * (1. - thick);
-    cc = mix(cc, skyColor(vec3(d.x, .02, d.z)), smoothstep(.25, .0, d.y) * .7);
+    // After sunset the cloud undersides keep the afterglow (after the fable candidate).
+    vec3 cc = mix(lit, mix(lit, under, .8), uNight) + uSunGlow * pow(max(sdd, 0.), 3.) * .4 * (1. - thick)
+            + uSunGlow * (.18 + .5 * pow(max(sdd, 0.), 2.)) * (1. - thick * .5) * (1. - uNight * .7);
+    cc = mix(cc, skyColor(vec3(d.x, .02, d.z)), (1. - smoothstep(.0, .25, d.y)) * .7);
     col = mix(col, cc, cl * smoothstep(-.02, .08, d.y) * mix(.85, 1., uCloud));
   }
 #endif
@@ -1246,8 +1248,15 @@ uniform float uFirst;
 uniform float uInScale;
 in vec2 vUv;
 out vec4 o;
+// A non-finite HDR texel (NaN, or a half-float overflow) would spread through
+// the bloom kernels into a black octagon; drop it at the boundary.
+vec3 finite(vec3 c) {
+  uvec3 e = floatBitsToUint(c) & 0x7f800000u;
+  bvec3 bad = equal(e, uvec3(0x7f800000u));
+  return vec3(bad.x ? 0. : c.x, bad.y ? 0. : c.y, bad.z ? 0. : c.z);
+}
 vec3 tap(vec2 uv) {
-  vec3 c = texture(uSrc, uv).rgb * uInScale;
+  vec3 c = finite(texture(uSrc, uv).rgb) * uInScale;
   if (uFirst > .5) c = min(c, vec3(60.)) / (1. + dot(c, vec3(.2126, .7152, .0722)) * .25);
   return c;
 }
@@ -1294,9 +1303,16 @@ vec3 aces(vec3 v) {
   return pow(clamp(o * (a / b), 0., 1.), vec3(1. / 2.2));
 }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
+// A non-finite HDR texel (NaN, or a half-float overflow) would spread through
+// the bloom kernels into a black octagon; drop it at the boundary.
+vec3 finite(vec3 c) {
+  uvec3 e = floatBitsToUint(c) & 0x7f800000u;
+  bvec3 bad = equal(e, uvec3(0x7f800000u));
+  return vec3(bad.x ? 0. : c.x, bad.y ? 0. : c.y, bad.z ? 0. : c.z);
+}
 
 void main() {
-  vec3 c = texture(uScene, vUv).rgb * uInScale;
+  vec3 c = finite(texture(uScene, vUv).rgb) * uInScale;
   if (uBloomOn > .5) {
     vec3 b = texture(uBloom, vUv).rgb;
     vec3 st = vec3(0.);
@@ -1315,7 +1331,7 @@ void main() {
   c += vec3(-.012, .0, .02) * (1. - smoothstep(0., .4, l)) + vec3(.02, .008, -.016) * smoothstep(.5, 1., l);
   vec2 q = vUv - .5;
   q.x *= uRes.x / uRes.y;
-  c *= mix(1., smoothstep(1.25, .25, length(q)), .38);
+  c *= mix(1., (1. - smoothstep(.25, 1.25, length(q))), .38);
   float g = ign(gl_FragCoord.xy + uGrainT * 1.618) - .5;
   c += g * (.028 * (1. - l * .6) + 1. / 255.);
   o = vec4(clamp(c, 0., 1.), 1.);
@@ -1441,11 +1457,15 @@ void main() {
     return b;
   }
 
-  function meshVAO(mesh, meshLayout, meshStride, instances, instLayout, instStride) {
+  function meshVAO(mesh, meshLayout, meshStride, instances, instLayout, instStride, owned) {
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
-    vertexBuffer(mesh, meshLayout, meshStride);
-    if (instances) vertexBuffer(instances, instLayout, instStride);
+    const mb = vertexBuffer(mesh, meshLayout, meshStride);
+    if (owned) owned.push(mb);
+    if (instances) {
+      const ib = vertexBuffer(instances, instLayout, instStride);
+      if (owned) owned.push(ib);
+    }
     gl.bindVertexArray(null);
     return vao;
   }
@@ -1455,19 +1475,24 @@ void main() {
   const CAR_LAYOUT = [[3, 4, 0, 1], [4, 4, 4, 1]];
 
   function buildCityBuffers() {
-    if (G.city) for (const vao of Object.values(G.city.vaos)) gl.deleteVertexArray(vao);
+    if (G.city) {
+      for (const vao of Object.values(G.city.vaos)) gl.deleteVertexArray(vao);
+      for (const b of G.city.buffers) gl.deleteBuffer(b);
+    }
+    const buffers = [];
     const box = boxMesh();
     const cyl = cylMesh(CYL_SIDES);
     const car = carMesh();
     const meshL = [[0, 3, 0, 0], [1, 3, 3, 0]];
     G.city = {
       vaos: {
-        boxes: meshVAO(box, meshL, 6, city.boxes, PIECE_LAYOUT, FLOATS_PER_PIECE),
-        cyls: meshVAO(cyl, meshL, 6, city.cyls, PIECE_LAYOUT, FLOATS_PER_PIECE),
-        cars: meshVAO(car, [[0, 3, 0, 0], [1, 3, 3, 0], [2, 1, 6, 0]], 7, city.cars, CAR_LAYOUT, FLOATS_PER_CAR),
-        carLights: meshVAO(new Float32Array(0), [], 0, city.cars, CAR_LAYOUT, FLOATS_PER_CAR),
-        glows: meshVAO(new Float32Array(0), [], 0, city.glows, [[0, 4, 0, 1], [1, 4, 4, 1]], FLOATS_PER_GLOW),
+        boxes: meshVAO(box, meshL, 6, city.boxes, PIECE_LAYOUT, FLOATS_PER_PIECE, buffers),
+        cyls: meshVAO(cyl, meshL, 6, city.cyls, PIECE_LAYOUT, FLOATS_PER_PIECE, buffers),
+        cars: meshVAO(car, [[0, 3, 0, 0], [1, 3, 3, 0], [2, 1, 6, 0]], 7, city.cars, CAR_LAYOUT, FLOATS_PER_CAR, buffers),
+        carLights: meshVAO(new Float32Array(0), [], 0, city.cars, CAR_LAYOUT, FLOATS_PER_CAR, buffers),
+        glows: meshVAO(new Float32Array(0), [], 0, city.glows, [[0, 4, 0, 1], [1, 4, 4, 1]], FLOATS_PER_GLOW, buffers),
       },
+      buffers,
       boxVerts: box.length / 6,
       carVerts: car.length / 7,
       nBoxes: city.boxes.length / FLOATS_PER_PIECE,
@@ -1624,7 +1649,6 @@ void main() {
     G.groundVAO = meshVAO(new Float32Array([-S, -S, S, S, S, -S, -S, -S, -S, S, S, S]), [[0, 2, 0, 0]], 2, null);
     G.emptyVAO = gl.createVertexArray();
     if (city) buildCityBuffers();
-    allocTargets();
     return true;
   }
 
@@ -1676,8 +1700,8 @@ void main() {
   const SKY = [
     [-20, { zen: [0.002, 0.0048, 0.019], hor: [0.005, 0.0085, 0.022], glow: [0, 0, 0] }],
     [-11, { zen: [0.0025, 0.0055, 0.022], hor: [0.01, 0.013, 0.034], glow: [0.006, 0.004, 0.008] }],
-    [-6, { zen: [0.006, 0.014, 0.055], hor: [0.05, 0.045, 0.1], glow: [0.14, 0.05, 0.05] }],
-    [-2, { zen: [0.02, 0.045, 0.15], hor: [0.22, 0.13, 0.16], glow: [0.9, 0.3, 0.1] }],
+    [-6, { zen: [0.004, 0.009, 0.042], hor: [0.07, 0.042, 0.085], glow: [0.2, 0.06, 0.05] }],
+    [-2, { zen: [0.012, 0.028, 0.115], hor: [0.3, 0.14, 0.11], glow: [1.1, 0.34, 0.09] }],
     [2, { zen: [0.07, 0.13, 0.3], hor: [0.95, 0.46, 0.2], glow: [1.5, 0.55, 0.14] }],
     [8, { zen: [0.09, 0.2, 0.46], hor: [0.86, 0.6, 0.4], glow: [1.1, 0.52, 0.2] }],
     [25, { zen: [0.03, 0.13, 0.5], hor: [0.4, 0.53, 0.72], glow: [0.45, 0.36, 0.26] }],
@@ -1715,7 +1739,8 @@ void main() {
   function setWeatherTarget(name, immediate) {
     state.weather = name;
     state.weatherTimer = 30 + Math.random() * 35;
-    if (immediate) state.W = { ...WEATHER[name] };
+    // Nothing eases while paused or under reduced motion, so apply it now.
+    if (immediate || !animating()) state.W = { ...WEATHER[name] };
     updateCaption(true);
   }
 
@@ -2120,7 +2145,7 @@ void main() {
 
   function tick(now) {
     rafId = 0;
-    if (!G || !G.ready || !G.city || state.contextLost) return;
+    if (!G || !G.ready || !G.city || !G.targets.scene || state.contextLost) return;
     const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0.016;
     if (lastT && animating()) adaptQuality(now - lastT, now);
     lastT = now;
@@ -2146,7 +2171,7 @@ void main() {
 
   // Draw one frame on demand (paused, reduced motion, input).
   function requestFrame() {
-    if (rafId || !G || !G.ready || !G.city) return;
+    if (rafId || !G || !G.ready || !G.city || !G.targets.scene) return;
     rafId = requestAnimationFrame(tick);
   }
   function startLoop() {
@@ -2365,6 +2390,7 @@ void main() {
     canvas.addEventListener('webglcontextrestored', () => {
       state.contextLost = false;
       if (initGL()) {
+        allocTargets();
         makeDummyShadow();
         whenProgramsReady(() => (animating() ? startLoop() : requestFrame()));
       }
@@ -2466,14 +2492,12 @@ void main() {
     if (!initGL()) return showFallback();
     // Software rasterisers (SwiftShader, llvmpipe) start on the bottom rung:
     // a tier change there recompiles pipelines and stalls for seconds.
-    if (G.software) {
-      state.tier = TIERS.length - 1;
-      allocTargets();
-    }
+    if (G.software) state.tier = TIERS.length - 1;
     makeDummyShadow();
     // Shaders compile (in parallel where supported) while the city is built
-    // in slices; the first frame waits for both.
-    let pending = 2;
+    // in slices, and render targets allocate in a task of their own (about
+    // 35 ms on a throttled phone); the first frame waits for all three.
+    let pending = 3;
     const go = () => {
       if (--pending) return;
       if (state.reduced) {
@@ -2488,6 +2512,10 @@ void main() {
       go();
     });
     whenProgramsReady(go);
+    setTimeout(() => {
+      if (!state.contextLost) allocTargets();
+      go();
+    }, 0);
   }
 
   boot();
