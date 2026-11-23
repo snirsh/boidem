@@ -621,7 +621,6 @@ vec3 skyColor(vec3 d) {
   float y = d.y;
   float h = clamp(y, 0., 1.);
   vec3 col = mix(uHor, uZen, pow(h, .48));
-  col = mix(col, uHor * .5, clamp(-y * 3., 0., 1.));
   float sd = max(dot(d, uSunDir), 0.);
   float hz = exp(-abs(y) * 6.);
   col += uSunGlow * (pow(sd, 5.) * .5 * hz + pow(sd, 24.) * .5 + pow(sd, 400.) * 1.5) * (1. - .75 * uCloud);
@@ -653,10 +652,13 @@ vec3 fogColor(vec3 rd) {
   float l = dot(c, vec3(.2126, .7152, .0722));
   return mix(c, l * vec3(.86, .95, 1.12), .35 * uNight + .3 * uCloud);
 }
+vec3 horizonColor(vec3 rd) {
+  return fogColor(rd) + uLamp * vec3(.075, .042, .02) * min(1., uFogD * 120.);
+}
 vec3 applyFog(vec3 col, vec3 wp) {
   vec3 rd;
   float f = fogAmount(wp, rd);
-  float distanceHaze = smoothstep(800., 2300., length(wp - uCamPos)) * .72;
+  float distanceHaze = smoothstep(800., 2300., length(wp - uCamPos)) * mix(.35, .72, uNight);
   f = 1. - (1. - f) * (1. - distanceHaze);
   // Low fog is lit from below by sodium lamps; it cools toward the tops.
   vec3 fc = fogColor(rd) + uLamp * vec3(.075, .042, .02) * min(1., uFogD * 120.) * exp(-max(wp.y, 0.) / 60.);
@@ -806,6 +808,8 @@ void main() {
   // (a single NaN blooms into a black octagon).
   vec2 winS = max(win, vec2(.05));
   vec2 wf = clamp((f - lo) / winS, 0., 1.);
+  float paneEdge = min(min(wf.x, 1. - wf.x), min(wf.y, 1. - wf.y));
+  float paneFrame = wm * (1. - smoothstep(.035, .09, paneEdge)) * (1. - far);
   float interior = .9;
 #ifndef LITE
   if (far < .99) {
@@ -832,7 +836,7 @@ void main() {
   float cover = clamp(blind + curt, 0., 1.) * (1. - far);
   interior = mix(interior, .5, cover);
   wc = mix(wc, wc * vec3(1., .82, .62), cover * (office ? .3 : 1.));
-  vec3 emis = wc * lit * br * interior * wm * (office ? 1.5 : 2.2) * uWinVis;
+  vec3 emis = wc * lit * br * interior * wm * (office ? 1.5 : 2.2) * uWinVis * (1. - paneFrame * .62);
 
   // Street-level shopfronts: bright glass under the first floor slab.
   if (hasWin && kind == 0 && vF.y < 4.6 && vW.y < 5.) {
@@ -849,6 +853,7 @@ void main() {
   // Facade material: slab bands, vertical staining, ground-level grime.
   float stain = .78 + .22 * vnoise(vec2(vF.x * .12, vF.y * .025) + seed);
   vec3 wall = alb * stain;
+  wall = mix(wall, alb * .42, paneFrame * .72);
   float floorBand = smoothstep(.86, .94, fract(g.y)) * (1. - far);
   if (hasWin) wall *= 1. - .42 * floorBand;
   if (hasWin) {
@@ -860,7 +865,9 @@ void main() {
   if (hasWin) wall = mix(wall, vec3(.86, .89, .94), uSnowCover * smoothstep(.86, .92, fract(g.y)) * (1. - smoothstep(.985, 1., fract(g.y))) * .9 * (1. - far * .4));
   wall *= 1. - .35 * uWet;
   if (roof) {
-    wall = vec3(.13, .12, .115) * (.75 + .5 * vnoise(vW.xz * .3));
+    float roofGrazing = 1. - smoothstep(.08, .42, max(dot(n, V), 0.));
+    vec3 roofAlbedo = mix(vec3(.13, .12, .115), max(alb, vec3(.18, .17, .16)), roofGrazing * .82);
+    wall = roofAlbedo * (.75 + .5 * vnoise(vW.xz * .3));
     // Settled snow: near-total cover with a few wind-scoured patches.
     wall = mix(wall, vec3(1.1, 1.13, 1.2), uSnowCover * (.8 + .2 * smoothstep(.25, .55, vnoise(vW.xz * .5 + 3.))));
   }
@@ -1110,7 +1117,7 @@ void main() {
 
   // Reflections: the planar mirror pass, stretched into streaks on wet asphalt.
   float fres = .02 + .98 * pow(max(1. - clamp(V.y, 0., 1.), 0.), 5.);
-  float refl = water ? mix(.08, 1., fres) : wet * mix(.48, 1., fres) * 1.05;
+  float refl = water ? mix(.08, 1., fres) : wet * mix(.48, 1., fres) * 1.35;
   vec3 rc;
   vec2 suv = gl_FragCoord.xy / uRes;
   if (water) {
@@ -1158,7 +1165,7 @@ void main() {
   if (water && uReflOn > .5) col = mix(col, rc, fogWater * .25);
   float farHaze = smoothstep(600., 1700., dist) * .995;
   if (water) farHaze *= mix(1., .38, fogWater);
-  col = mix(col, fogColor(normalize(vW - uCamPos)), farHaze);
+  col = mix(col, horizonColor(normalize(vW - uCamPos)), farHaze);
   outColor = vec4(encodeTarget(col, gl_FragCoord.xy), 1.);
 }`;
 
@@ -1308,7 +1315,7 @@ void main() {
   float lx = (head ? 2.32 : -2.32) * len;
   vec3 A = base + vec3(fwd.x * lx + side.x * sx, .72, fwd.y * lx + side.y * sx);
   vec2 trailDir = -fwd;
-  float trail = iM.y * 1.65;
+  float trail = iM.y * 1.65 * mix(.04, 1., uLamp);
   vec3 B = A + vec3(trailDir.x, 0., trailDir.y) * trail;
   vec3 toCam = normalize(uCamPos - A);
   float facing = dot(vec3(fwd.x, 0., fwd.y), toCam);
@@ -1316,7 +1323,7 @@ void main() {
   float halo = 1. + min(uFogD * 300., 1.6);
   if (head) col = vec3(6., 5., 3.7) * mix(.25, 1.3, smoothstep(-.3, .6, facing));
   else col = vec3(5.5, .3, .1) * mix(.35, 1.1, (1. - smoothstep(-.6, .3, facing)));
-  col *= uHeadOn * fade / (halo * .7 + .3);
+  col *= uHeadOn * fade * (head ? mix(.18, 1., uLamp) : uLamp) / (halo * .7 + .3);
   capsule(A, B, .43 * halo, col, 1.15);
 }`;
 
@@ -1411,8 +1418,8 @@ void main() {
   }
 #endif
   // Meet the ground fog at the horizon with the same lamp-lit colour.
-  float hz = (1. - smoothstep(-.02, .14, d.y)) * max(.2, min(1., uFogD * 90.));
-  col = mix(col, fogColor(d) + uLamp * vec3(.075, .042, .02) * min(1., uFogD * 120.), hz);
+  float hz = 1. - smoothstep(0., .06, d.y);
+  col = mix(col, horizonColor(d), hz);
   outColor = vec4(encodeTarget(col, gl_FragCoord.xy), 1.);
 }`;
 
@@ -1543,7 +1550,7 @@ void main() {
   const reduceMQ = matchMedia('(prefers-reduced-motion: reduce)');
 
   let gl = null;
-  const SOFTWARE_RE = /swiftshader|llvmpipe|software/i;
+  const SOFTWARE_RE = /swiftshader|llvmpipe|software|microsoft basic render driver/i;
   let G = null; // every GL object lives here so context restore can rebuild it
   let glGeneration = 0;
   let city = null;
@@ -1925,23 +1932,47 @@ void main() {
     const context = gl;
     const progs = Object.values(G.progs);
     const done = () => progs.every((p) => gl.getProgramParameter(p.p, G.parallel.COMPLETION_STATUS_KHR));
+    const failed = (error) => {
+      if (context.isContextLost()) {
+        state.contextLost = true;
+        return;
+      }
+      console.error(error);
+      showFallback();
+    };
     const finish = () => {
       if (generation !== glGeneration || context.isContextLost()) return;
       try {
         progs.forEach(finishProgram);
       } catch (e) {
-        if (context.isContextLost()) {
-          state.contextLost = true;
-          return;
-        }
-        console.error(e);
-        showFallback();
+        failed(e);
         return;
       }
       G.ready = true;
       cb();
     };
-    if (!G.parallel) return finish();
+    if (!G.parallel) {
+      // Without KHR_parallel_shader_compile, LINK_STATUS may block until the
+      // driver finishes compiling. Finalize one program per task so 11
+      // completed links cannot monopolize a single boot frame.
+      let i = 0;
+      const finishOne = () => {
+        if (generation !== glGeneration || context.isContextLost()) return;
+        try {
+          finishProgram(progs[i++]);
+        } catch (e) {
+          failed(e);
+          return;
+        }
+        if (i < progs.length) setTimeout(finishOne, 0);
+        else {
+          G.ready = true;
+          cb();
+        }
+      };
+      setTimeout(finishOne, 0);
+      return;
+    }
     const poll = () => {
       if (generation !== glGeneration || context.isContextLost()) return;
       if (done()) finish();
@@ -2048,11 +2079,11 @@ void main() {
   }
 
   function sunDirection(hour) {
-    // Sunrise 07:00, sunset 19:00. Art-directed azimuth: the noon sun stands
-    // behind the hero camera and the sun sets inside its frame.
+    // Sunrise 07:00, sunset 19:00. Keep noon off the flyover axis so avenue
+    // shadows rake across the grid; the sunset still crosses the hero frame.
     const th = ((hour - 7) / 24) * Math.PI * 2;
     const e = Math.asin(Math.sin(th) * 0.8);
-    const phi = (95 - (180 * th) / Math.PI) * (Math.PI / 180);
+    const phi = (85 - (180 * th) / Math.PI) * (Math.PI / 180);
     return [Math.cos(phi) * Math.cos(e), Math.sin(e), Math.sin(phi) * Math.cos(e)];
   }
 
@@ -2182,6 +2213,9 @@ void main() {
     };
     zen = grey(scaleV(zen, mix(1, 0.75, W.cloud)), W.cloud * 0.85);
     hor = grey(hor, W.cloud * 0.7);
+    const clearDay = smooth(6, 35, elev) * (1. - W.cloud * .65);
+    zen = mixV(zen, [0.02, 0.105, 0.58], clearDay);
+    hor = mixV(hor, [0.32, 0.48, 0.75], clearDay);
     glow = scaleV(glow, 1 - 0.6 * W.cloud);
     let sunCol = table(SUN, elev);
     sunCol = scaleV(sunCol, 1 - 0.82 * W.cloud - 0.1 * Math.min(1, W.fog * 300));
@@ -2251,7 +2285,7 @@ void main() {
         uShadowTexel: 1 / 2048,
         uReflOn: 0,
         uCount: tier.rain,
-        uExposure: mix(0.82, 1.2, night) * mix(1, 1.25, W.cloud * (1 - night)),
+        uExposure: mix(0.98, 1.2, night) * mix(1, 1.25, W.cloud * (1 - night)),
         uBloomK: mix(0.05, 0.14, night) + Math.min(0.12, W.fog * 30) + W.rain * 0.03,
         uStreakK: mix(0.01, 0.05, night),
       },
@@ -2454,6 +2488,14 @@ void main() {
     state.tier = tierForScale(state.dynScale);
   }
   function adaptQuality(dt, now) {
+    // Software rendering is offered as an explicit opt-in and starts at the
+    // minimal rung. Keep it there: promoting on rAF timestamps is misleading
+    // when SwiftShader has occasional very expensive frames, and rebuilding
+    // the shadow map/targets can freeze the page for seconds.
+    if (G.software) {
+      state.fps = 1000 / dt;
+      return true;
+    }
     if (!pacer.samples.length) pacer.windowStart = now;
     pacer.samples.push(dt);
     const capProbeReady = pacer.capProbe && now >= pacer.capProbe.until && pacer.samples.length >= 12;
@@ -2577,6 +2619,7 @@ void main() {
 
   const $ = (id) => document.getElementById(id);
   const ui = {
+    canvas: $('gl'),
     time: $('time'),
     timeOut: $('time-out'),
     auto: $('auto'),
@@ -2590,6 +2633,8 @@ void main() {
     mTime: $('m-time'),
     mWx: $('m-wx'),
     announce: $('announce'),
+    sceneDescription: $('scene-description'),
+    runLive: $('run-live'),
   };
   const fmtHour = (h) => {
     const m = Math.floor((((h % 24) + 24) % 24) * 60);
@@ -2611,15 +2656,20 @@ void main() {
     ui.mWx.textContent = wx;
     ui.mSeed.textContent = 'seed ' + state.seed;
     ui.seedOut.textContent = state.seed;
+    ui.sceneDescription.textContent = `A generated metropolis with a faceted glass landmark, varied towers, a river in the foreground, and moving avenue traffic. Seed ${state.seed}; ${t}; ${wx}. Drag or use arrow keys to orbit. Scroll or pinch, or use plus and minus, to zoom. The controls set time and weather or generate another city.`;
   }
 
   function setSeed(seed) {
     state.seed = seed >>> 0 || 1;
     updateCaption(true);
+    ui.canvas.setAttribute('aria-busy', 'true');
+    ui.announce.textContent = 'Generating city for seed ' + state.seed + '.';
     return new Promise((resolve) => buildCity(state.seed, (c) => {
       city = c;
       state.keys = cameraKeys();
       if (G && gl && !state.contextLost) buildCityBuffers();
+      ui.canvas.removeAttribute('aria-busy');
+      ui.announce.textContent = 'City seed ' + state.seed + ' is ready.';
       requestFrame();
       resolve();
     })).then(() => {
@@ -2708,8 +2758,8 @@ void main() {
     ui.pause.addEventListener('click', () => setPaused(!state.paused));
     ui.newCity.addEventListener('click', () => {
       setSeed(Math.floor(Math.random() * 99999) + 1);
-      ui.announce.textContent = 'New city, seed ' + state.seed;
     });
+    ui.runLive.addEventListener('click', runLiveAnyway);
     ui.toggle.addEventListener('click', () => setPanelOpen(ui.panel.dataset.open !== 'true'));
     document.querySelectorAll('input[name="wx"]').forEach((r) => r.addEventListener('change', () => setWeatherMode(r.value, false)));
 
@@ -2824,7 +2874,13 @@ void main() {
       state.contextLost = false;
       if (initGL() && allocTargets()) {
         makeDummyShadow();
-        whenProgramsReady(() => (animating() ? startLoop() : requestFrame()));
+        whenProgramsReady(() => {
+          if (state.reduced) {
+            state.hour = 20.6;
+            applyReduced();
+          } else if (animating()) startLoop();
+          else requestFrame();
+        });
       }
     });
     window.addEventListener('hashchange', () => {
@@ -2835,9 +2891,12 @@ void main() {
 
   function applyReduced() {
     if (state.reduced) {
-      state.pausedBeforeReduced = state.paused;
-      state.autoTimeBeforeReduced = state.autoTime;
-      state.weatherBeforeReduced = state.weatherMode;
+      if (!state.reducedApplied) {
+        state.pausedBeforeReduced = state.paused;
+        state.autoTimeBeforeReduced = state.autoTime;
+        state.weatherBeforeReduced = state.weatherMode;
+        state.reducedApplied = true;
+      }
       state.paused = true;
       state.autoTime = false;
       state.camFrozen = true;
@@ -2856,6 +2915,7 @@ void main() {
       updateCaption(true);
       requestFrame();
     } else {
+      state.reducedApplied = false;
       ui.auto.disabled = false;
       const autoWeather = document.querySelector('input[name="wx"][value="auto"]');
       if (autoWeather) autoWeather.disabled = false;
@@ -2883,21 +2943,48 @@ void main() {
   }
 
   function showFallback(reason) {
+    state.forceLive = false;
+    state.softwareFallback = reason === 'software' || reason === 'probe-timeout';
+    ui.runLive.hidden = !state.softwareFallback;
+    ui.runLive.disabled = false;
+    ui.runLive.textContent = 'Run live anyway';
     if (reason === 'software') {
       $('fallback').querySelector('figcaption').textContent =
-        'Your browser draws WebGL in software, too slowly for the live city, so this is a still frame from it.';
+        'Your browser draws WebGL in software, so the live city may run slowly. This still is from the live renderer.';
+    } else if (reason === 'probe-timeout') {
+      $('fallback').querySelector('figcaption').textContent =
+        'The renderer check took too long. This still is from the live city; you can try the live renderer anyway.';
     }
     // The caption describes the still, not a live state.
-    ui.mSeed.textContent = 'seed 4821';
+    ui.mSeed.textContent = 'seed ' + state.seed;
     ui.mTime.textContent = '22:00';
     ui.mWx.textContent = 'clear';
+    ui.sceneDescription.textContent = `A still of the generated city at night. Seed ${state.seed}; 22:00; clear weather. This image is not interactive.`;
     const image = $('fallback').querySelector('img');
+    const source = $('fallback').querySelector('source');
+    if (source?.dataset.srcset && !source.srcset) source.srcset = source.dataset.srcset;
     if (!image.getAttribute('src')) image.setAttribute('src', image.dataset.src);
     canvas.hidden = true;
     $('fallback').hidden = false;
     ui.panel.hidden = true;
     document.documentElement.dataset.fallback = '1';
     document.documentElement.dataset.ready = '1';
+  }
+
+  function runLiveAnyway() {
+    if (!state.softwareFallback || state.forceLive) return false;
+    if (state.probePending) {
+      state.forceLive = true;
+      state.pendingLive = true;
+      ui.runLive.disabled = true;
+      ui.runLive.textContent = 'Warming renderer…';
+      return true;
+    }
+    state.forceLive = true;
+    ui.runLive.disabled = true;
+    ui.runLive.textContent = 'Starting live city…';
+    startGL();
+    return true;
   }
 
   // Test hook used by the proof harness and handy from the console.
@@ -2907,6 +2994,17 @@ void main() {
       setWeatherMode(name, immediate);
     },
     setSeed,
+    runLiveAnyway,
+    setTier(name) {
+      const tier = TIERS.findIndex((candidate) => candidate.name === name);
+      if (tier < 0) throw new Error(`unknown quality tier: ${name}`);
+      state.tier = tier;
+      state.dynScale = TIERS[tier].scale;
+      if (G && !state.contextLost) {
+        allocTargets();
+        requestFrame();
+      }
+    },
     setPaused,
     setAuto,
     setTimeScale(x) {
@@ -2960,14 +3058,15 @@ void main() {
     const m = /seed=(\d+)/.exec(location.hash);
     const seed = m ? parseInt(m[1], 10) : 1 + Math.floor(Math.random() * 99999);
     const mobile = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
-    state.tier = mobile ? 2 : 1;
+    state.tier = mobile ? 2 : matchMedia('(pointer: fine)').matches ? 0 : 1;
     state.dynScale = TIERS[state.tier].scale;
     setPanelOpen(false);
     state.seed = seed >>> 0 || 1;
     wireUI();
     updateCaption(true);
-    probeRenderer((renderer) => {
+    probeRenderer((renderer, unverified) => {
       if (renderer && SOFTWARE_RE.test(renderer)) showFallback('software');
+      else if (unverified) showFallback('probe-timeout');
       else startGL();
     });
   }
@@ -2975,21 +3074,55 @@ void main() {
   // The first WebGL context on a page pays for GPU device start-up, which a
   // software rasteriser stretches to most of a second on the main thread. A
   // throwaway context in a worker pays it off-thread and names the renderer;
-  // the page's own context then comes up warm. No answer (no OffscreenCanvas
-  // WebGL2, no workers) just means the direct path.
+  // the page's own context then comes up warm. A slow probe shows the still
+  // after 700 ms while the worker continues warming in the background.
   function probeRenderer(cb) {
-    let settled = false;
-    const settle = (renderer) => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      if (worker) worker.terminate();
-      if (url) URL.revokeObjectURL(url);
-      cb(renderer);
-    };
-    const timer = setTimeout(() => settle(null), 4000);
+    let callbackSent = false;
+    let timedOut = false;
     let worker = null;
     let url = null;
+    let cleanupTimer = 0;
+    const cleanup = () => {
+      if (worker) worker.terminate();
+      if (url) URL.revokeObjectURL(url);
+      worker = url = null;
+    };
+    const receiveLateResult = (renderer) => {
+      state.probePending = false;
+      state.probedRenderer = renderer;
+      clearTimeout(cleanupTimer);
+      cleanup();
+      if (renderer && SOFTWARE_RE.test(renderer) && state.softwareFallback) {
+        $('fallback').querySelector('figcaption').textContent =
+          'Your browser draws WebGL in software, so the live city may run slowly. This still is from the live renderer.';
+      }
+      if (state.pendingLive) {
+        state.pendingLive = false;
+        startGL();
+      } else if (state.softwareFallback) {
+        ui.runLive.disabled = false;
+        ui.runLive.textContent = 'Run live anyway';
+      }
+    };
+    const timer = setTimeout(() => {
+      if (callbackSent) return;
+      callbackSent = true;
+      timedOut = true;
+      state.probePending = true;
+      cb(null, true);
+      // Keep the worker alive briefly so it can warm the renderer off-thread.
+      // An opt-in can then create the visible context without a long main-thread stall.
+      cleanupTimer = setTimeout(() => {
+        if (state.probePending) receiveLateResult(null);
+      }, 4000);
+    }, 700);
+    const finish = (renderer, unverified = false) => {
+      if (callbackSent) return;
+      callbackSent = true;
+      clearTimeout(timer);
+      cleanup();
+      cb(renderer, unverified);
+    };
     try {
       const body = () => {
         const g = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1).getContext('webgl2') : null;
@@ -3004,10 +3137,18 @@ void main() {
       };
       url = URL.createObjectURL(new Blob(['(' + body + ')()'], { type: 'text/javascript' }));
       worker = new Worker(url);
-      worker.onmessage = (e) => settle(typeof e.data === 'string' ? e.data : null);
-      worker.onerror = () => settle(null);
+      worker.onmessage = (e) => {
+        const renderer = typeof e.data === 'string' ? e.data : null;
+        if (timedOut) receiveLateResult(renderer);
+        else finish(renderer);
+      };
+      worker.onerror = () => {
+        if (timedOut) receiveLateResult(null);
+        else finish(null, true);
+      };
     } catch (e) {
-      settle(null);
+      if (timedOut) receiveLateResult(null);
+      else finish(null, true);
     }
   }
 
@@ -3026,6 +3167,17 @@ void main() {
     let pending = 3;
     const go = () => {
       if (--pending) return;
+      if (state.forceLive) {
+        canvas.hidden = false;
+        ui.panel.hidden = false;
+        $('fallback').hidden = true;
+        delete document.documentElement.dataset.fallback;
+        state.forceLive = false;
+        state.softwareFallback = false;
+        ui.runLive.hidden = true;
+        ui.runLive.disabled = false;
+        ui.runLive.textContent = 'Run live anyway';
+      }
       if (state.reduced) {
         state.hour = 20.6;
         applyReduced();

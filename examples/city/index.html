@@ -62,7 +62,8 @@ body {
   inset: 0;
   margin: 0;
 }
-#fallback img, #nojs-fallback img { width: 100%; height: 100%; object-fit: cover; object-position: 64% center; display: block; }
+#fallback picture, #nojs-fallback picture { position: absolute; inset: 0; display: block; }
+#fallback img, #nojs-fallback img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 64% center; display: block; }
 #fallback figcaption, #nojs-fallback figcaption {
   position: absolute;
   left: var(--pad);
@@ -74,14 +75,29 @@ body {
   line-height: 1.5;
   text-shadow: 0 1px 3px #05070b, 0 3px 16px rgb(5 7 11 / .9);
 }
+#fallback .run-live {
+  position: absolute;
+  left: var(--pad);
+  bottom: var(--pad);
+  pointer-events: auto;
+  background: var(--panel);
+}
 
 .caption {
   position: fixed;
   top: calc(var(--pad) + env(safe-area-inset-top));
   left: var(--pad);
+  width: max-content;
+  max-width: calc(100vw - 2 * var(--pad));
   pointer-events: none;
-  text-shadow: 0 1px 3px rgb(0 0 0 / .9), 0 4px 22px rgb(0 0 0 / .65);
-  padding: 10px 0 12px;
+  padding: 14px 18px 15px;
+  color: var(--ink);
+  background: rgb(7 9 13 / .86);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 16px 48px -24px rgb(0 0 0 / .9);
+  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(12px);
 }
 .caption h1 {
   margin: 0;
@@ -100,11 +116,14 @@ body {
 .caption p span + span::before { content: "·"; margin: 0 .7em; color: var(--ink-3); }
 .explore-hint {
   margin: 8px 0 0;
-  color: var(--ink-2);
-  font-size: 11px;
+  color: var(--ink);
+  font-size: 12px;
   letter-spacing: .03em;
   text-transform: none;
 }
+.explore-hint span::before { content: "·"; margin: 0 .65em; color: var(--ink-2); }
+.explore-hint .pointer-coarse { display: none; }
+html[data-fallback="1"] .explore-hint { display: none; }
 
 .panel {
   position: fixed;
@@ -292,6 +311,7 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
   .ctl { flex-wrap: wrap; row-gap: 10px; max-width: 640px; }
 }
 @media (max-width: 720px) {
+  .caption { padding: 12px 14px 13px; border-radius: 14px; }
   .panel { right: var(--pad); bottom: calc(var(--pad) + 40px + env(safe-area-inset-bottom)); flex-direction: column; align-items: stretch; padding: 12px 14px 14px; }
   .panel[data-open="false"] { right: auto; flex-direction: row; padding: 4px; }
   .panel .bar { align-self: stretch; width: 100%; align-items: center; justify-content: space-between; }
@@ -304,7 +324,11 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
   .actions #newcity { flex: 1; }
   footer { bottom: calc(var(--pad) - 12px + env(safe-area-inset-bottom)); }
 }
-@media (pointer: coarse) { .keys-wrap { display: none; } }
+@media (pointer: coarse) {
+  .keys-wrap { display: none; }
+  .explore-hint .pointer-fine { display: none; }
+  .explore-hint .pointer-coarse { display: inline; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
 }
@@ -312,19 +336,23 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
 </head>
 <body>
 <main>
-<canvas id="gl" tabindex="0" role="application" aria-label="Interactive city scene" aria-describedby="scene-description"></canvas>
-<p class="sr-only" id="scene-description">A seeded, animated city with a river, lit windows, moving traffic, day and night, and changing weather. Drag or use arrow keys to orbit. Scroll, pinch, or use plus and minus to zoom. The seed, time, and weather are shown above; the controls update this scene.</p>
+<canvas id="gl" tabindex="0" role="application" aria-label="Animated view of the generated city" aria-describedby="scene-description"></canvas>
+<p class="sr-only" id="scene-description">A generated metropolis with a faceted glass landmark, varied towers, a river in the foreground, and moving avenue traffic. The visible status gives the current seed, time, and weather. Drag or use arrow keys to orbit; scroll or pinch, or use plus and minus, to zoom. The controls set time and weather or generate another city.</p>
 
 <figure id="fallback" hidden>
-  <img data-src="still.webp" loading="lazy" decoding="async" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
+  <picture>
+    <source media="(max-aspect-ratio: 0.8)" data-srcset="still-portrait.webp">
+    <img data-src="still.webp" loading="lazy" decoding="async" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
+  </picture>
   <figcaption>Your browser can't run WebGL2, so this is a still frame from the live city.</figcaption>
+  <button type="button" id="run-live" class="run-live" hidden>Run live anyway</button>
 </figure>
 </main>
 
 <header class="caption">
   <h1>a living procedural city</h1>
   <p><span id="m-seed">seed</span><span id="m-time">--:--</span><span id="m-wx">clear</span></p>
-  <p class="explore-hint">drag to explore · scroll to zoom</p>
+  <p class="explore-hint">drag to explore<span class="pointer-fine">scroll to zoom</span><span class="pointer-coarse">pinch to zoom</span></p>
 </header>
 
 <section class="panel" id="panel" data-open="false" aria-labelledby="panel-title">
@@ -371,7 +399,7 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
           <p class="keys-hint">Focus the city scene to use these keys.</p>
           <dl class="keys-list">
             <dt><kbd>Space</kbd></dt><dd>pause or play</dd>
-            <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>half an hour back or on</dd>
+            <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>half an hour back or forward</dd>
             <dt><kbd>T</kbd></dt><dd>auto time</dd>
             <dt><kbd>W</kbd></dt><dd>next weather</dd>
             <dt><kbd>N</kbd></dt><dd>new city</dd>
@@ -392,7 +420,10 @@ button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
 <noscript>
   <style>#panel, .caption p { display: none !important; }</style>
   <figure id="nojs-fallback">
-    <img src="still.webp" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
+    <picture>
+      <source media="(max-aspect-ratio: 0.8)" srcset="still-portrait.webp">
+      <img src="still.webp" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
+    </picture>
     <figcaption>Enable JavaScript to explore the live city. This is a still frame.</figcaption>
   </figure>
 </noscript>
