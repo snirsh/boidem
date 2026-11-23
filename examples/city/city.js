@@ -857,11 +857,12 @@ void main() {
   }
   if (style == 4) wall *= .85 + .15 * step(.5, fract(g.x + .5));
   // Snow settles on every floor ledge.
-  if (hasWin) wall = mix(wall, vec3(.8, .83, .88), uSnowCover * smoothstep(.9, .95, fract(g.y)) * (1. - smoothstep(.98, 1., fract(g.y))) * .8 * (1. - far * .6));
+  if (hasWin) wall = mix(wall, vec3(.86, .89, .94), uSnowCover * smoothstep(.86, .92, fract(g.y)) * (1. - smoothstep(.985, 1., fract(g.y))) * .9 * (1. - far * .4));
   wall *= 1. - .35 * uWet;
   if (roof) {
     wall = vec3(.13, .12, .115) * (.75 + .5 * vnoise(vW.xz * .3));
-    wall = mix(wall, vec3(1.05, 1.08, 1.14), uSnowCover * smoothstep(.2, .6, vnoise(vW.xz * .5 + 3.)) * .6 + uSnowCover * .38);
+    // Settled snow: near-total cover with a few wind-scoured patches.
+    wall = mix(wall, vec3(1.1, 1.13, 1.2), uSnowCover * (.8 + .2 * smoothstep(.25, .55, vnoise(vW.xz * .5 + 3.))));
   }
   if (kind == 3) wall = vec3(.25, .24, .23);
 
@@ -871,7 +872,7 @@ void main() {
   float ao = mix(.22, 1., smoothstep(0., 55., vW.y));
   ao *= mix(.64, 1., smoothstep(0., 3., vW.y));
   vec3 amb = (uAmb + uGlowCol * (.35 + (roof ? 2.5 : .6) * uSnowCover)
-            + uSnowCover * vec3(.14, .17, .22)) * (.62 + .38 * n.y) * ao;
+            + uSnowCover * vec3(.14, .17, .22) * (roof ? 4. : 1.)) * (.62 + .38 * n.y) * ao;
   vec3 bounce = uSunCol * .06 * max(uSunDir.y, 0.) * (1. - abs(n.y)) * ao;
   vec3 uplight = vec3(1., .5, .2) * uLamp * .55 * exp(-vW.y / 16.) * (1. - abs(n.y));
   vec3 diffuse = wall * (uSunCol * ndl * sh + amb + bounce + uplight);
@@ -1542,6 +1543,7 @@ void main() {
   const reduceMQ = matchMedia('(prefers-reduced-motion: reduce)');
 
   let gl = null;
+  const SOFTWARE_RE = /swiftshader|llvmpipe|software/i;
   let G = null; // every GL object lives here so context restore can rebuild it
   let glGeneration = 0;
   let city = null;
@@ -1892,7 +1894,7 @@ void main() {
     const dbg = gl.getExtension('WEBGL_debug_renderer_info');
     G.renderer = dbg ? gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER);
     G.vendor = dbg ? gl.getParameter(dbg.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR);
-    G.software = /swiftshader|llvmpipe|software/i.test(G.renderer);
+    G.software = SOFTWARE_RE.test(G.renderer);
 
     G.progs = {
       bld: createProgram('buildings', BLD_VS, BLD_FS),
@@ -2880,7 +2882,11 @@ void main() {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
   }
 
-  function showFallback() {
+  function showFallback(reason) {
+    if (reason === 'software') {
+      $('fallback').querySelector('figcaption').textContent =
+        'Your browser draws WebGL in software, too slowly for the live city, so this is a still frame from it.';
+    }
     // The caption describes the still, not a live state.
     ui.mSeed.textContent = 'seed 4821';
     ui.mTime.textContent = '22:00';
@@ -2960,8 +2966,49 @@ void main() {
     state.seed = seed >>> 0 || 1;
     wireUI();
     updateCaption(true);
-    // Context creation gets a task of its own, apart from script evaluation.
-    setTimeout(startGL, 0);
+    probeRenderer((renderer) => {
+      if (renderer && SOFTWARE_RE.test(renderer)) showFallback('software');
+      else startGL();
+    });
+  }
+
+  // The first WebGL context on a page pays for GPU device start-up, which a
+  // software rasteriser stretches to most of a second on the main thread. A
+  // throwaway context in a worker pays it off-thread and names the renderer;
+  // the page's own context then comes up warm. No answer (no OffscreenCanvas
+  // WebGL2, no workers) just means the direct path.
+  function probeRenderer(cb) {
+    let settled = false;
+    const settle = (renderer) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (worker) worker.terminate();
+      if (url) URL.revokeObjectURL(url);
+      cb(renderer);
+    };
+    const timer = setTimeout(() => settle(null), 4000);
+    let worker = null;
+    let url = null;
+    try {
+      const body = () => {
+        const g = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(1, 1).getContext('webgl2') : null;
+        let renderer = null;
+        if (g) {
+          const dbg = g.getExtension('WEBGL_debug_renderer_info');
+          renderer = g.getParameter(dbg ? dbg.UNMASKED_RENDERER_WEBGL : g.RENDERER);
+          const lose = g.getExtension('WEBGL_lose_context');
+          if (lose) lose.loseContext();
+        }
+        postMessage(renderer);
+      };
+      url = URL.createObjectURL(new Blob(['(' + body + ')()'], { type: 'text/javascript' }));
+      worker = new Worker(url);
+      worker.onmessage = (e) => settle(typeof e.data === 'string' ? e.data : null);
+      worker.onerror = () => settle(null);
+    } catch (e) {
+      settle(null);
+    }
   }
 
   function startGL() {
