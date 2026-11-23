@@ -107,8 +107,9 @@ Inspired by night aerials of Manhattan and Hong Kong, Shamus Young's
 Dave Hoskins (hash functions). The dual-Kawase bloom follows Marius Bjørge's
 2015 talk. The ACES fit is Stephen Hill's. This build is the integration of an arena of three candidates (Claude Opus,
 Claude Fable, Codex). The Opus candidate is the base. Window tenancy runs,
-interior mapping, blinds, the moon, wet-street lamp streaks, the `LITE`
-software path and the folded control pill come from the Fable candidate.
+interior mapping, blinds, the moon, the dusk afterglow on the clouds,
+wet-street lamp streaks, the `LITE` software path and the folded control
+pill come from the Fable candidate.
 The title is set in Instrument
 Serif by Rodrigo Fuenzalida and Jordan Egstad, under the SIL Open Font
 License 1.1.
