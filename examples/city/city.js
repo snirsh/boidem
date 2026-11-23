@@ -188,7 +188,8 @@
     }
 
     function tower(x0, z0, x1, z1, H, style) {
-      const s = Math.floor(R() * 1e6);
+      // Keep facade hashes inside mediump's useful range on mobile GPUs.
+      const s = R();
       const cx = (x0 + x1) / 2;
       const cz = (z0 + z1) / 2;
       let w = x1 - x0;
@@ -494,7 +495,7 @@ vec3 skyColor(vec3 d) {
   float sd = max(dot(d, uSunDir), 0.);
   float hz = exp(-abs(y) * 6.);
   col += uSunGlow * (pow(sd, 5.) * .5 * hz + pow(sd, 24.) * .5 + pow(sd, 400.) * 1.5) * (1. - .75 * uCloud);
-  col += uGlowCol * exp(-max(y, 0.) * 9.);
+  col += uGlowCol * 4. * exp(-max(y, 0.) * 3.8);
   return col;
 }
 
@@ -704,7 +705,12 @@ void main() {
   // Facade material: slab bands, vertical staining, ground-level grime.
   float stain = .78 + .22 * vnoise(vec2(vF.x * .12, vF.y * .025) + seed);
   vec3 wall = alb * stain;
-  if (hasWin) wall *= 1. - .3 * smoothstep(.9, 1., fract(g.y)) * (1. - far);
+  float floorBand = smoothstep(.86, .94, fract(g.y)) * (1. - far);
+  if (hasWin) wall *= 1. - .42 * floorBand;
+  if (hasWin) {
+    float bayEdge = 1. - smoothstep(.012, .045, min(f.x, 1. - f.x));
+    wall *= 1. - bayEdge * .12 * (1. - far);
+  }
   if (style == 4) wall *= .85 + .15 * step(.5, fract(g.x + .5));
   // Snow settles on every floor ledge.
   if (hasWin) wall = mix(wall, vec3(.8, .83, .88), uSnowCover * smoothstep(.9, .95, fract(g.y)) * (1. - smoothstep(.98, 1., fract(g.y))) * .8 * (1. - far * .6));
@@ -719,20 +725,23 @@ void main() {
   float ndl = max(dot(n, uSunDir), 0.);
   float sh = ndl > 0. ? shadowAt(vW, n) : 0.;
   float ao = mix(.32, 1., smoothstep(0., 55., vW.y));
-  ao *= mix(.75, 1., smoothstep(0., 3., vW.y - (topY - 80.) * 0.));
+  ao *= mix(.75, 1., smoothstep(0., 3., vW.y));
   vec3 amb = (uAmb + uGlowCol * (.35 + (roof ? 2.5 : .6) * uSnowCover)) * (.62 + .38 * n.y) * ao;
   vec3 bounce = uSunCol * .06 * max(uSunDir.y, 0.) * (1. - abs(n.y)) * ao;
   vec3 uplight = vec3(1., .5, .2) * uLamp * .55 * exp(-vW.y / 16.) * (1. - abs(n.y));
   vec3 diffuse = wall * (uSunCol * ndl * sh + amb + bounce + uplight);
 
   vec3 R = reflect(-V, n);
-  float fres = .04 + .96 * pow(1. - max(dot(n, V), 0.), 5.);
+  float fres = .04 + .96 * pow(max(1. - clamp(dot(n, V), 0., 1.), 0.), 5.);
   vec3 env = skyColor(normalize(vec3(R.x, max(R.y, .02), R.z)));
-  env = mix(env, env * .25 + uGlowCol * .3, (1. - smoothstep(-.2, .15, R.y)));
+  env = mix(env, env * .2 + uGlowCol * .55 + vec3(.012, .02, .045) * uNight,
+            1. - smoothstep(-.2, .15, R.y));
   vec3 spec = uSunCol * pow(max(dot(R, uSunDir), 0.), 220.) * sh * (kind == 0 ? 4. : .6);
   float glassAmt = roof ? 0. : max(wm * (1. - lit * .0), glassy * .85) * (kind == 3 ? 0. : 1.);
   vec3 glass = vec3(.015, .02, .025) * amb + (env * mix(.1 + .22 * glassy, 1., fres) * mix(.6, 1., uWet) + spec) * mix(.55, 1., glassy);
   vec3 col = mix(diffuse, glass, glassAmt) + emis;
+  float nightRim = pow(max(1. - max(dot(n, V), 0.), 0.), 2.) * uNight;
+  col += vec3(.035, .055, .11) * nightRim;
 
   // Floodlit crowns on the tall towers.
   if (topY > 120. && !roof) {
@@ -786,8 +795,7 @@ float lampPool(float across, float along, float c, float w, float spread) {
   return exp(-(dx * dx + dz * dz) / (2. * spread * spread)) * (1. - skip);
 }
 
-// Mirror images of the nearest streetlamp in each street family, smeared
-// toward the eye the way wet asphalt smears them (after the fable candidate).
+// Mirror images of nearby streetlamps smear toward the eye across wet asphalt.
 vec3 lampStreaks(vec2 p, float len, float pix) {
   float H = uCity.y, Pp = uCity.x;
   float t = 7.5 / (7.5 + uCamPos.y);
@@ -933,14 +941,14 @@ void main() {
   vec3 col = alb * lightIn + lampLight + vec3(1., .62, .32) * houses * .8 * uLamp;
 
   // Reflections: the planar mirror pass, stretched into streaks on wet asphalt.
-  float fres = .02 + .98 * pow(1. - max(V.y, 0.), 5.);
-  float refl = water ? mix(.06, 1., fres) : wet * mix(.18, 1., fres) * .9;
+  float fres = .02 + .98 * pow(max(1. - clamp(V.y, 0., 1.), 0.), 5.);
+  float refl = water ? mix(.08, 1., fres) : wet * mix(.48, 1., fres) * 1.05;
   vec3 rc;
   vec2 suv = gl_FragCoord.xy / uRes;
   if (water) {
     // Long horizontal swell bands; amplitude fades where they'd alias.
     float t = uTime;
-    float fz = fwidth(p.y);
+    float fz = fwp.y;
     float calm = 1. - smoothstep(1.5, 9., fz);
     vec2 wq = vec2(p.x * .012, p.y * .16);
     float w1 = vnoise(wq + vec2(t * .05, -t * .3)) - .5;
@@ -961,6 +969,7 @@ void main() {
 
   if (water) {
     vec3 deep = vec3(.006, .012, .016) * (uAmb * 4. + .2) + uSunCol * max(uSunDir.y, 0.) * .015;
+    deep = mix(deep, fogColor(V) * .58 + vec3(.014, .018, .024), smoothstep(.0012, .008, uFogD));
     float edge = smoothstep(uCity.z, uCity.z + 6., p.y) * (1. - smoothstep(uCity.w - 6., uCity.w, p.y));
     col = mix(vec3(.12, .11, .1) * lightIn, deep, edge);
     refl *= edge;
@@ -971,11 +980,18 @@ void main() {
 #ifndef LITE
   if (!water && modelled && uLamp * wet > .01) {
     float street = max(isRoad, isWalk * .6);
-    col += lampStreaks(p + nrm * 3., 260., pix) * uLamp * wet * street * mix(.35, 1., fres) * mix(1.2, 2.6, puddle) * (1. - smoothstep(2., 6., pix));
+    col += lampStreaks(p + nrm * 3., 260., pix) * uLamp * wet * street * mix(.7, 1.6, fres) * mix(1.2, 2.6, puddle) * (1. - smoothstep(2., 6., pix));
   }
 #endif
 
   col = applyFog(col, vW);
+  // Let a little of the planar image survive the dense fog on water. A full
+  // height-fog blend erases the river into the same flat color as the sky.
+  float fogWater = smoothstep(.002, .008, uFogD);
+  if (water && uReflOn > .5) col = mix(col, rc, fogWater * .25);
+  float farHaze = smoothstep(900., 1900., dist) * .86;
+  if (water) farHaze *= mix(1., .38, fogWater);
+  col = mix(col, fogColor(normalize(vW - uCamPos)), farHaze);
   outColor = vec4(col * uOutScale, 1.);
 }`;
 
@@ -987,7 +1003,8 @@ vec3 carPlace(float t, out vec2 fwd, out float fade) {
   float s = iM.x + iM.y * t;
   float along = mod(s, iM.w);
   float k = 6.2831853 / uCity.x;
-  float a2 = along - .62 * sin(k * along) / k;
+  const float stopLead = 10.;
+  float a2 = along - .62 * (sin(k * (along + stopLead)) - sin(k * stopLead)) / k;
   float pos = iL.z > 0. ? iL.w + a2 : iL.w + iM.w - a2;
   fwd = iL.x < .5 ? vec2(iL.z, 0.) : vec2(0., iL.z);
   fade = smoothstep(0., 40., a2) * (1. - smoothstep(iM.w - 40., iM.w, a2));
@@ -1035,7 +1052,7 @@ void main() {
   vec3 lightIn = uSunCol * max(dot(n, uSunDir), 0.) + uAmb * (.6 + .4 * n.y) + vec3(1., .5, .2) * uLamp * .7;
   vec3 col = paint * lightIn;
   vec3 R = reflect(-V, n);
-  float fres = .04 + .96 * pow(1. - max(dot(n, V), 0.), 5.);
+  float fres = .04 + .96 * pow(max(1. - clamp(dot(n, V), 0., 1.), 0.), 5.);
   vec3 env = skyColor(normalize(vec3(R.x, abs(R.y), R.z)));
   col += env * fres * (vPart > .5 ? .9 : .35);
   if (vPart > .5) col = col * .15 + env * .2;
@@ -1186,8 +1203,8 @@ void main() {
     vec3 jit = vec3(hash13(cid + 1.7), hash13(cid + 3.1), hash13(cid + 5.9)) * .6 + .2;
     float sr = length(fract(sd) - jit);
     float star = step(.985, sh) * exp(-sr * sr * 40.) * (.6 + .4 * sin(uTime * (1. + sh * 3.) + sh * 90.));
-    star *= pow(sh - .985, 1.) * 600.;
-    col += vec3(.75, .82, 1.) * star * .04 * uNight * clear * clear * smoothstep(.02, .3, d.y);
+    star *= max(sh - .985, 0.) * 1000.;
+    col += vec3(.75, .82, 1.) * star * .07 * uNight * clear * clear * smoothstep(.02, .3, d.y);
 
     // Moon: a long-lens disc with maria and limb darkening, amber when low.
     float md = dot(d, uMoonDir);
@@ -1215,10 +1232,11 @@ void main() {
     float cov = mix(.66, .2, uCloud);
     float cl = smoothstep(cov, cov + .28, n * .8 + n2 * .3);
     float thick = smoothstep(cov, cov + .6, n);
+    cl *= exp(-uFogD * 170.);
     vec3 lit = uSunCol * (.25 + .25 * pow(max(sdd, 0.), 4.)) * (1. - thick * .5) + uAmb * 1.6;
     float moonSide = pow(max(dot(d, uMoonDir), 0.), 5.);
     vec3 under = uGlowCol * 1.1 * (1. + thick * .5) + uAmb * .8 + vec3(.05, .06, .08) * (.12 + moonSide) * (1. - thick * .6) * (1. - uCloud * .7);
-    // After sunset the cloud undersides keep the afterglow (after the fable candidate).
+    // After sunset, the cloud undersides keep a soft afterglow.
     vec3 cc = mix(lit, mix(lit, under, .8), uNight) + uSunGlow * pow(max(sdd, 0.), 3.) * .4 * (1. - thick)
             + uSunGlow * (.18 + .5 * pow(max(sdd, 0.), 2.)) * (1. - thick * .5) * (1. - uNight * .7);
     cc = mix(cc, skyColor(vec3(d.x, .02, d.z)), (1. - smoothstep(.0, .25, d.y)) * .7);
@@ -1345,6 +1363,7 @@ void main() {
 
   let gl = null;
   let G = null; // every GL object lives here so context restore can rebuild it
+  let glGeneration = 0;
   let city = null;
 
   function compile(type, src) {
@@ -1368,6 +1387,11 @@ void main() {
   function finishProgram(prog) {
     if (!gl.getProgramParameter(prog.p, gl.LINK_STATUS)) {
       const log = gl.getShaderInfoLog(prog.v) + '\n' + gl.getShaderInfoLog(prog.f) + '\n' + gl.getProgramInfoLog(prog.p);
+      gl.detachShader(prog.p, prog.v);
+      gl.detachShader(prog.p, prog.f);
+      gl.deleteShader(prog.v);
+      gl.deleteShader(prog.f);
+      prog.v = prog.f = null;
       throw new Error(`shader ${prog.name} failed:\n${log}`);
     }
     const list = [];
@@ -1378,6 +1402,11 @@ void main() {
       list.push({ name, type: info.type, loc: gl.getUniformLocation(prog.p, info.name) });
     }
     prog.uniforms = list;
+    gl.detachShader(prog.p, prog.v);
+    gl.detachShader(prog.p, prog.f);
+    gl.deleteShader(prog.v);
+    gl.deleteShader(prog.f);
+    prog.v = prog.f = null;
   }
 
   function useProgram(prog, U) {
@@ -1514,6 +1543,13 @@ void main() {
     return t;
   }
 
+  function requireCompleteFramebuffer(label) {
+    const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (status !== gl.FRAMEBUFFER_COMPLETE) {
+      throw new Error(`${label} framebuffer incomplete (0x${status.toString(16)})`);
+    }
+  }
+
   function colorTarget(w, h, depth) {
     const tex = texture(w, h, G.hdr.internal, gl.RGBA, G.hdr.type, gl.LINEAR);
     const fbo = gl.createFramebuffer();
@@ -1525,6 +1561,14 @@ void main() {
       gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
       gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
       gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    }
+    try {
+      requireCompleteFramebuffer('color');
+    } catch (error) {
+      if (rb) gl.deleteRenderbuffer(rb);
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      throw error;
     }
     return { tex, fbo, rb, w, h };
   }
@@ -1548,6 +1592,14 @@ void main() {
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
     gl.renderbufferStorageMultisample(gl.RENDERBUFFER, samples, gl.DEPTH_COMPONENT24, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    try {
+      requireCompleteFramebuffer('multisample');
+    } catch (error) {
+      gl.deleteRenderbuffer(rb);
+      gl.deleteRenderbuffer(rbColor);
+      gl.deleteFramebuffer(fbo);
+      throw error;
+    }
     return { fbo, rb, rbColor, w, h };
   }
 
@@ -1564,6 +1616,15 @@ void main() {
     const fbo = gl.createFramebuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, tex, 0);
+    gl.drawBuffers([gl.NONE]);
+    gl.readBuffer(gl.NONE);
+    try {
+      requireCompleteFramebuffer('shadow');
+    } catch (error) {
+      gl.deleteFramebuffer(fbo);
+      gl.deleteTexture(tex);
+      throw error;
+    }
     return { tex, fbo, w: size, h: size };
   }
 
@@ -1571,18 +1632,22 @@ void main() {
   const TIERS = [
     { name: 'ultra', scale: 1, msaa: 4, shadow: 2048, refl: 0.5, bloom: 5, cars: 1, rain: 12000, clutter: true },
     { name: 'high', scale: 0.85, msaa: 0, shadow: 2048, refl: 0.5, bloom: 5, cars: 1, rain: 9000, clutter: true },
-    { name: 'medium', scale: 0.7, msaa: 0, shadow: 1024, refl: 0.4, bloom: 4, cars: 0.75, rain: 3000, clutter: true },
+    { name: 'medium', scale: 0.85, msaa: 0, shadow: 1024, refl: 0.4, bloom: 4, cars: 0.75, rain: 3000, clutter: true },
     { name: 'low', scale: 0.55, msaa: 0, shadow: 0, refl: 0, bloom: 4, cars: 0.5, rain: 1800 },
     { name: 'minimal', scale: 0.36, msaa: 0, shadow: 0, refl: 0, bloom: 3, cars: 0.18, rain: 700, canvas: 0.36 },
   ];
 
-  function allocTargets() {
-    const T = G.targets;
-    for (const k of Object.keys(T)) {
-      if (Array.isArray(T[k])) T[k].forEach(freeTarget);
-      else freeTarget(T[k]);
-      delete T[k];
+  function clearTargets(targets) {
+    for (const k of Object.keys(targets)) {
+      if (Array.isArray(targets[k])) targets[k].forEach(freeTarget);
+      else freeTarget(targets[k]);
+      delete targets[k];
     }
+  }
+
+  function allocTargets() {
+    clearTargets(G.targets);
+    const T = G.targets;
     const tier = TIERS[state.tier];
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cssW = Math.max(1, canvas.clientWidth);
@@ -1595,28 +1660,46 @@ void main() {
     const canvasScale = dpr * (tier.canvas || Math.max(tier.scale, 0.75));
     canvas.width = Math.round(cssW * canvasScale);
     canvas.height = Math.round(cssH * canvasScale);
-    T.scene = colorTarget(w, h, true);
-    const samples = Math.min(tier.msaa, G.maxSamples);
-    if (samples > 1 && G.hdr.msaaOk) T.msaa = msaaTarget(w, h, samples);
-    if (tier.refl > 0) T.refl = colorTarget(Math.round(w * tier.refl), Math.round(h * tier.refl), true);
-    if (tier.shadow > 0) T.shadow = shadowTarget(tier.shadow);
-    T.down = [];
-    T.up = [];
-    let bw = w;
-    let bh = h;
-    for (let i = 0; i < tier.bloom; i++) {
-      bw = Math.max(2, bw >> 1);
-      bh = Math.max(2, bh >> 1);
-      T.down.push(colorTarget(bw, bh, false));
-      T.up.push(colorTarget(bw, bh, false));
+    try {
+      const samples = Math.min(tier.msaa, G.maxSamples);
+      const useMsaa = samples > 1 && G.hdr.msaaOk;
+      T.scene = colorTarget(w, h, !useMsaa);
+      if (useMsaa) T.msaa = msaaTarget(w, h, samples);
+      if (tier.refl > 0) T.refl = colorTarget(Math.round(w * tier.refl), Math.round(h * tier.refl), true);
+      if (tier.shadow > 0) T.shadow = shadowTarget(tier.shadow);
+      T.down = [];
+      T.up = [];
+      let bw = w;
+      let bh = h;
+      for (let i = 0; i < tier.bloom; i++) {
+        bw = Math.max(2, bw >> 1);
+        bh = Math.max(2, bh >> 1);
+        T.down.push(colorTarget(bw, bh, false));
+        T.up.push(colorTarget(bw, bh, false));
+      }
+      state.renderW = w;
+      state.renderH = h;
+    } catch (error) {
+      clearTargets(T);
+      if (gl.isContextLost()) {
+        state.contextLost = true;
+        return false;
+      }
+      if (G.hdr.name !== 'RGBA8') {
+        G.hdr = { internal: gl.RGBA8, type: gl.UNSIGNED_BYTE, outScale: 0.125, msaaOk: true, name: 'RGBA8' };
+        return allocTargets();
+      }
+      console.error(error);
+      showFallback();
+      return false;
     }
-    state.renderW = w;
-    state.renderH = h;
+    return true;
   }
 
   function initGL() {
     gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, stencil: false, premultipliedAlpha: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     if (!gl) return false;
+    glGeneration++;
     G = { targets: {}, city: null };
     const cbf = gl.getExtension('EXT_color_buffer_float');
     const cbhf = gl.getExtension('EXT_color_buffer_half_float');
@@ -1655,12 +1738,19 @@ void main() {
   // Resolves once every program has linked (without blocking when the
   // parallel compile extension is present).
   function whenProgramsReady(cb) {
+    const generation = glGeneration;
+    const context = gl;
     const progs = Object.values(G.progs);
     const done = () => progs.every((p) => gl.getProgramParameter(p.p, G.parallel.COMPLETION_STATUS_KHR));
     const finish = () => {
+      if (generation !== glGeneration || context.isContextLost()) return;
       try {
         progs.forEach(finishProgram);
       } catch (e) {
+        if (context.isContextLost()) {
+          state.contextLost = true;
+          return;
+        }
         console.error(e);
         showFallback();
         return;
@@ -1669,7 +1759,11 @@ void main() {
       cb();
     };
     if (!G.parallel) return finish();
-    const poll = () => (done() ? finish() : setTimeout(poll, 16));
+    const poll = () => {
+      if (generation !== glGeneration || context.isContextLost()) return;
+      if (done()) finish();
+      else setTimeout(poll, 16);
+    };
     poll();
   }
 
@@ -1701,13 +1795,15 @@ void main() {
     [-20, { zen: [0.002, 0.0048, 0.019], hor: [0.005, 0.0085, 0.022], glow: [0, 0, 0] }],
     [-11, { zen: [0.0025, 0.0055, 0.022], hor: [0.01, 0.013, 0.034], glow: [0.006, 0.004, 0.008] }],
     [-6, { zen: [0.004, 0.009, 0.042], hor: [0.07, 0.042, 0.085], glow: [0.2, 0.06, 0.05] }],
-    [-2, { zen: [0.012, 0.028, 0.115], hor: [0.3, 0.14, 0.11], glow: [1.1, 0.34, 0.09] }],
+    [-4, { zen: [0.006, 0.014, 0.055], hor: [0.16, 0.062, 0.09], glow: [0.55, 0.17, 0.06] }],
+    [-1, { zen: [0.018, 0.032, 0.12], hor: [0.43, 0.17, 0.13], glow: [1.25, 0.39, 0.1] }],
+    [1, { zen: [0.045, 0.088, 0.24], hor: [0.74, 0.35, 0.18], glow: [1.55, 0.51, 0.13] }],
     [2, { zen: [0.07, 0.13, 0.3], hor: [0.95, 0.46, 0.2], glow: [1.5, 0.55, 0.14] }],
     [8, { zen: [0.09, 0.2, 0.46], hor: [0.86, 0.6, 0.4], glow: [1.1, 0.52, 0.2] }],
     [25, { zen: [0.03, 0.13, 0.5], hor: [0.4, 0.53, 0.72], glow: [0.45, 0.36, 0.26] }],
     [70, { zen: [0.025, 0.12, 0.48], hor: [0.36, 0.5, 0.72], glow: [0.35, 0.3, 0.25] }],
   ];
-  const SUN = [[-3, [0, 0, 0]], [0, [0.9, 0.22, 0.05]], [3, [2.4, 0.95, 0.32]], [10, [3.4, 2.05, 1.05]], [25, [4.2, 3.5, 2.75]], [70, [4.6, 4.2, 3.7]]];
+  const SUN = [[-3, [0, 0, 0]], [0, [0.9, 0.22, 0.05]], [3, [3.1, 1.25, 0.38]], [10, [4.1, 2.5, 1.35]], [25, [4.4, 3.7, 2.95]], [70, [4.7, 4.3, 3.8]]];
 
   const state = {
     seed: 1,
@@ -1715,7 +1811,11 @@ void main() {
     autoTime: true,
     timeScale: 1,
     paused: false,
+    pausedBeforeReduced: false,
     reduced: reduceMQ.matches,
+    autoTimeBeforeReduced: true,
+    weatherBeforeReduced: 'auto',
+    timeDragging: false,
     weatherMode: 'auto',
     weather: 'clear',
     weatherTimer: 40,
@@ -1786,6 +1886,8 @@ void main() {
       k(-300, 300, -980, 30, 60, 0),
       k(-900, 240, -300, 40, 120, 0),
       k(-980, 190, 500, 0, 130, -20),
+      // Low avenue-level pass used for the rain still, away from the opening loop.
+      k(-100, 62, -70, -100, 17, -430),
     ];
   }
   const SEG_SECONDS = 15;
@@ -1837,7 +1939,7 @@ void main() {
     let hor = mixV(skyA[1].hor, skyB[1].hor, t);
     let glow = mixV(skyA[1].glow, skyB[1].glow, t);
     const night = smooth(3, -9, elev);
-    const lamp = clamp(smooth(5, -3, elev) + W.cloud * 0.35 * smooth(20, 5, elev) + (W.fog > 0.002 ? 0.3 : 0), 0, 1);
+    const lamp = clamp(smooth(5, -3, elev) + W.cloud * 0.35 * smooth(20, 5, elev) + smooth(.0012, .003, W.fog) * .3, 0, 1);
     // Overcast flattens the sky toward a luminous grey.
     const grey = (v, k) => {
       const l = 0.3 * v[0] + 0.55 * v[1] + 0.15 * v[2];
@@ -2101,7 +2203,11 @@ void main() {
   // Frame pacing and the quality ladder. Without GPU timers, rAF deltas are
   // the signal: sustained slow frames step down; long smooth stretches probe
   // one step up, and a probe that fails locks that tier out for a while.
-  const pacer = { samples: [], windowStart: 0, lastChange: 0, failedUp: -1, lockUntil: 0, probing: false };
+  const pacer = {
+    samples: [], windowStart: 0, lastChange: 0, probe: null,
+    failedTier: -1, failedScale: -1, failures: 0, lockUntil: 0,
+    downgrade: null, cappedUntil: 0,
+  };
   function adaptQuality(dt, now) {
     if (!pacer.samples.length) pacer.windowStart = now;
     pacer.samples.push(dt);
@@ -2111,30 +2217,68 @@ void main() {
     const med = sorted[sorted.length >> 1];
     pacer.samples.length = 0;
     state.fps = 1000 / med;
-    if (now - pacer.lastChange < 1500) return;
-    if (med > 21 && state.tier < TIERS.length - 1) {
-      const steps = med > 60 ? 2 : 1;
-      if (steps === 1 && state.dynScale > 0.82) state.dynScale -= 0.09;
-      else {
-        if (pacer.probing) pacer.failedUp = state.tier - 1;
-        state.tier = Math.min(TIERS.length - 1, state.tier + steps);
-        state.dynScale = 1;
-        pacer.lockUntil = now + 20000;
+    if (pacer.probe && now <= pacer.probe.until && med > 21) {
+      const failed = pacer.probe;
+      pacer.failures++;
+      pacer.failedTier = failed.tier;
+      pacer.failedScale = failed.scale;
+      pacer.lockUntil = now + Math.min(160000, 20000 * 2 ** Math.min(pacer.failures - 1, 3));
+      state.tier = failed.baseTier;
+      state.dynScale = failed.baseScale;
+      pacer.probe = null;
+      pacer.downgrade = null;
+      pacer.lastChange = now;
+      allocTargets();
+      return;
+    }
+    if (pacer.probe && now > pacer.probe.until) pacer.probe = null;
+
+    // A steady 30 Hz rAF cap looks slow even when rendering is cheap. If one
+    // resolution step leaves the median unchanged, restore it and pause the
+    // ladder instead of walking a capable GPU down to minimal.
+    if (pacer.downgrade && now >= pacer.downgrade.until) {
+      const before = pacer.downgrade;
+      pacer.downgrade = null;
+      if (before.median > 24 && Math.abs(med - before.median) < Math.max(2.5, before.median * .08)) {
+        state.tier = before.tier;
+        state.dynScale = before.scale;
+        pacer.cappedUntil = now + 30000;
+        pacer.lastChange = now;
+        allocTargets();
+        return;
       }
-      pacer.probing = false;
+    }
+    if (pacer.downgrade && now < pacer.downgrade.until) return;
+    if (now < pacer.cappedUntil || now - pacer.lastChange < 1500) return;
+
+    if (med > 21 && state.tier < TIERS.length - 1) {
+      const before = { tier: state.tier, scale: state.dynScale, median: med };
+      if (state.dynScale > 0.82) state.dynScale = Math.max(0.82, state.dynScale - 0.09);
+      else {
+        state.tier = Math.min(TIERS.length - 1, state.tier + (med > 60 ? 2 : 1));
+        state.dynScale = 1;
+      }
+      pacer.downgrade = { ...before, until: now + 2200 };
+      pacer.probe = null;
       pacer.lastChange = now;
       allocTargets();
     } else if (med < 17.6 && now - pacer.lastChange > 8000) {
-      if (state.dynScale < 1) {
-        state.dynScale = Math.min(1, state.dynScale + 0.09);
-        pacer.lastChange = now;
-        allocTargets();
-      } else if (state.tier > 0 && (state.tier - 1 !== pacer.failedUp || now > pacer.lockUntil)) {
-        state.tier--;
-        pacer.probing = true;
-        pacer.lastChange = now;
-        allocTargets();
-      }
+      const baseTier = state.tier;
+      const baseScale = state.dynScale;
+      let tier = baseTier;
+      let scale = baseScale;
+      if (scale < 1) scale = Math.min(1, scale + 0.09);
+      else if (tier > 0) tier--;
+      else return;
+
+      const repeatsFailure = tier === pacer.failedTier && scale >= pacer.failedScale;
+      if (repeatsFailure && now < pacer.lockUntil) return;
+      state.tier = tier;
+      state.dynScale = scale;
+      pacer.probe = { baseTier, baseScale, tier, scale, until: now + 6500 };
+      pacer.downgrade = null;
+      pacer.lastChange = now;
+      allocTargets();
     }
   }
 
@@ -2208,10 +2352,9 @@ void main() {
     const t = fmtHour(state.hour);
     ui.mTime.textContent = t;
     ui.timeOut.textContent = t;
-    if (document.activeElement !== ui.time) {
+    if (!state.timeDragging) {
       ui.time.value = state.hour.toFixed(2);
     }
-    ui.time.setAttribute('aria-valuetext', t);
     const wx = state.weatherMode === 'auto' ? state.weather : state.weatherMode;
     ui.mWx.textContent = wx;
     ui.mSeed.textContent = 'seed ' + state.seed;
@@ -2229,23 +2372,31 @@ void main() {
       resolve();
     })).then(() => {
       try {
-      history.replaceState(null, '', '#seed=' + state.seed);
-    } catch (e) {
+        history.replaceState(null, '', '#seed=' + state.seed);
+      } catch (e) {
         /* sandboxed documents may refuse history writes; the seed stays on screen */
       }
     });
   }
 
+  function paintPauseControl() {
+    ui.pause.disabled = state.reduced;
+    ui.pause.setAttribute('aria-label', state.reduced ? 'Motion paused by reduced motion preference' : state.paused ? 'Play motion' : 'Pause motion');
+    ui.pauseIcon.innerHTML = state.paused
+      ? '<path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/>'
+      : '<rect x="4" y="3" width="2.6" height="10" rx="1"/><rect x="9.4" y="3" width="2.6" height="10" rx="1"/>';
+  }
+
   function setPaused(p) {
+    if (state.reduced) return;
     state.paused = p;
-    ui.pause.setAttribute('aria-pressed', String(p));
-    ui.pause.setAttribute('aria-label', p ? 'Play motion' : 'Pause motion');
-    ui.pauseIcon.innerHTML = p ? '<path d="M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z"/>' : '<rect x="4" y="3" width="2.6" height="10" rx="1"/><rect x="9.4" y="3" width="2.6" height="10" rx="1"/>';
+    paintPauseControl();
     if (animating()) startLoop();
     else requestFrame();
   }
 
   function setAuto(a) {
+    if (state.reduced && a) return;
     state.autoTime = a;
     ui.auto.setAttribute('aria-pressed', String(a));
     requestFrame();
@@ -2259,6 +2410,7 @@ void main() {
   }
 
   function setWeatherMode(mode, immediate) {
+    if (state.reduced && mode === 'auto') return;
     state.weatherMode = mode;
     const radio = document.querySelector(`input[name="wx"][value="${mode}"]`);
     if (radio) radio.checked = true;
@@ -2288,7 +2440,19 @@ void main() {
       keysPop.hidden = !open;
       keysBtn.setAttribute('aria-expanded', String(open));
     });
-    ui.time.addEventListener('input', () => setTime(parseFloat(ui.time.value)));
+    ui.time.addEventListener('focus', () => ui.time.setAttribute('aria-valuetext', fmtHour(state.hour)));
+    ui.time.addEventListener('pointerdown', () => { state.timeDragging = true; });
+    const releaseTimeDrag = () => {
+      state.timeDragging = false;
+      ui.time.value = state.hour.toFixed(2);
+    };
+    ui.time.addEventListener('pointerup', releaseTimeDrag);
+    ui.time.addEventListener('pointercancel', releaseTimeDrag);
+    ui.time.addEventListener('lostpointercapture', releaseTimeDrag);
+    ui.time.addEventListener('input', () => {
+      setTime(parseFloat(ui.time.value));
+      ui.time.setAttribute('aria-valuetext', fmtHour(state.hour));
+    });
     ui.auto.addEventListener('click', () => setAuto(!state.autoTime));
     ui.pause.addEventListener('click', () => setPaused(!state.paused));
     ui.newCity.addEventListener('click', () => {
@@ -2299,12 +2463,11 @@ void main() {
     document.querySelectorAll('input[name="wx"]').forEach((r) => r.addEventListener('change', () => setWeatherMode(r.value, false)));
 
     window.addEventListener('keydown', (e) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const tag = e.target && e.target.tagName;
-      const onControl = tag === 'INPUT' || tag === 'BUTTON' || tag === 'A' || tag === 'SELECT';
+      if (document.documentElement.dataset.fallback === '1' || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (e.key.toLowerCase() === 'escape') closeKeys();
+      if (e.target !== canvas) return;
       const k = e.key.toLowerCase();
-      if (k === 'escape') closeKeys();
-      if (k === ' ' && !onControl) { e.preventDefault(); setPaused(!state.paused); }
+      if (k === ' ' ) { e.preventDefault(); setPaused(!state.paused); }
       else if (k === '[') setTime(state.hour - 0.5);
       else if (k === ']') setTime(state.hour + 0.5);
       else if (k === 't') setAuto(!state.autoTime);
@@ -2313,6 +2476,20 @@ void main() {
         setWeatherMode(order[(order.indexOf(state.weatherMode) + 1) % order.length], false);
       } else if (k === 'n') ui.newCity.click();
       else if (k === 'h') setPanelOpen(ui.panel.dataset.open !== 'true');
+      else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        if (e.key === 'ArrowLeft') state.yaw -= .08;
+        if (e.key === 'ArrowRight') state.yaw += .08;
+        if (e.key === 'ArrowUp') state.pitch = clamp(state.pitch + .06, -.9, .9);
+        if (e.key === 'ArrowDown') state.pitch = clamp(state.pitch - .06, -.9, .9);
+        touchInput();
+      } else if (e.key === '+' || e.key === '=') {
+        state.zoom = clamp(state.zoom / 1.12, .35, 2.2);
+        touchInput();
+      } else if (e.key === '-' || e.key === '_') {
+        state.zoom = clamp(state.zoom * 1.12, .35, 2.2);
+        touchInput();
+      }
     });
 
     // Orbit and zoom on top of the flyover; idles back after a few seconds.
@@ -2354,6 +2531,7 @@ void main() {
     };
     canvas.addEventListener('pointerup', up);
     canvas.addEventListener('pointercancel', up);
+    canvas.addEventListener('lostpointercapture', up);
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault();
       state.zoom = clamp(state.zoom * Math.exp(e.deltaY * 0.001), 0.35, 2.2);
@@ -2395,23 +2573,49 @@ void main() {
         whenProgramsReady(() => (animating() ? startLoop() : requestFrame()));
       }
     });
+    window.addEventListener('hashchange', () => {
+      const m = /(?:^|[&#])seed=(\d+)/.exec(location.hash);
+      if (m && document.documentElement.dataset.fallback !== '1') setSeed(parseInt(m[1], 10));
+    });
   }
 
   function applyReduced() {
     if (state.reduced) {
+      state.pausedBeforeReduced = state.paused;
+      state.autoTimeBeforeReduced = state.autoTime;
+      state.weatherBeforeReduced = state.weatherMode;
+      state.paused = true;
+      state.autoTime = false;
       state.camFrozen = true;
       state.camT = 0;
-      setAuto(false);
+      ui.auto.disabled = true;
+      ui.auto.setAttribute('aria-pressed', 'false');
+      const autoWeather = document.querySelector('input[name="wx"][value="auto"]');
+      if (autoWeather) autoWeather.disabled = true;
       state.weatherMode = state.weatherMode === 'auto' ? 'clear' : state.weatherMode;
       if (state.weatherMode !== 'auto') {
         const radio = document.querySelector(`input[name="wx"][value="${state.weatherMode}"]`);
         if (radio) radio.checked = true;
         setWeatherTarget(state.weatherMode, true);
       }
+      paintPauseControl();
+      updateCaption(true);
       requestFrame();
     } else {
+      ui.auto.disabled = false;
+      const autoWeather = document.querySelector('input[name="wx"][value="auto"]');
+      if (autoWeather) autoWeather.disabled = false;
+      state.paused = state.pausedBeforeReduced;
+      state.autoTime = state.autoTimeBeforeReduced;
+      state.weatherMode = state.weatherBeforeReduced;
+      ui.auto.setAttribute('aria-pressed', String(state.autoTime));
+      const radio = document.querySelector(`input[name="wx"][value="${state.weatherMode}"]`);
+      if (radio) radio.checked = true;
       state.camFrozen = false;
-      startLoop();
+      paintPauseControl();
+      updateCaption(true);
+      if (animating()) startLoop();
+      else requestFrame();
     }
   }
 
@@ -2429,6 +2633,8 @@ void main() {
     ui.mSeed.textContent = 'seed 4821';
     ui.mTime.textContent = '22:00';
     ui.mWx.textContent = 'clear';
+    const image = $('fallback').querySelector('img');
+    if (!image.getAttribute('src')) image.setAttribute('src', image.dataset.src);
     canvas.hidden = true;
     $('fallback').hidden = false;
     ui.panel.hidden = true;
@@ -2462,7 +2668,16 @@ void main() {
         frames: state.frames,
         tier: state.tier,
         tierName: TIERS[state.tier].name,
+        dynScale: state.dynScale,
         fps: Math.round(state.fps),
+        paused: state.paused,
+        reduced: state.reduced,
+        autoTime: state.autoTime,
+        contextLost: state.contextLost,
+        seed: state.seed,
+        yaw: state.yaw,
+        pitch: state.pitch,
+        zoom: state.zoom,
         renderer: G && G.renderer,
         vendor: G && G.vendor,
         hdr: G && G.hdr.name,
@@ -2484,7 +2699,7 @@ void main() {
     const m = /seed=(\d+)/.exec(location.hash);
     const seed = m ? parseInt(m[1], 10) : 1 + Math.floor(Math.random() * 99999);
     const mobile = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
-    state.tier = mobile ? 2 : 0;
+    state.tier = mobile ? 2 : 1;
     setPanelOpen(false);
     state.seed = seed >>> 0 || 1;
     wireUI();

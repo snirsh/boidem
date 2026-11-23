@@ -55,20 +55,25 @@ body {
   cursor: grab;
 }
 #gl:active { cursor: grabbing; }
+#gl:focus-visible { outline: 2px solid var(--sodium); outline-offset: -5px; }
 
-#fallback {
+#fallback, #nojs-fallback {
   position: fixed;
   inset: 0;
   margin: 0;
 }
-#fallback img { width: 100%; height: 100%; object-fit: cover; display: block; }
-#fallback figcaption {
+#fallback img, #nojs-fallback img { width: 100%; height: 100%; object-fit: cover; object-position: 64% center; display: block; }
+#fallback figcaption, #nojs-fallback figcaption {
   position: absolute;
   left: var(--pad);
   bottom: calc(var(--pad) + 40px);
   max-width: 34ch;
-  color: var(--ink-2);
+  padding: 12px 18px 12px 0;
+  color: var(--ink);
   font-size: 14px;
+  line-height: 1.5;
+  text-shadow: 0 1px 8px #05070b;
+  background: linear-gradient(90deg, rgb(5 7 11 / .88), rgb(5 7 11 / .56) 76%, transparent);
 }
 
 .caption {
@@ -76,7 +81,10 @@ body {
   top: calc(var(--pad) + env(safe-area-inset-top));
   left: var(--pad);
   pointer-events: none;
-  text-shadow: 0 1px 12px rgb(0 0 0 / .55);
+  text-shadow: 0 1px 12px rgb(0 0 0 / .8);
+  background: linear-gradient(110deg, rgb(5 7 11 / .62), rgb(5 7 11 / .18) 78%, transparent);
+  padding: 10px 22px 12px 0;
+  border-radius: 0 0 18px 0;
 }
 .caption h1 {
   margin: 0;
@@ -86,7 +94,7 @@ body {
 }
 .caption p {
   margin: 10px 0 0;
-  color: var(--ink-2);
+  color: var(--ink);
   font-size: 12px;
   letter-spacing: .14em;
   text-transform: uppercase;
@@ -151,7 +159,7 @@ button svg { width: 16px; height: 16px; flex: none; }
   color: var(--ink-2);
 }
 .time-row { display: flex; align-items: center; gap: 10px; }
-output { font-variant-numeric: tabular-nums; min-width: 5ch; text-align: right; font-size: 15px; }
+#time-out { font-variant-numeric: tabular-nums; min-width: 5ch; text-align: right; font-size: 15px; }
 
 input[type="range"] {
   -webkit-appearance: none;
@@ -212,6 +220,7 @@ legend { padding: 0; }
 .seg label:hover span { border-color: var(--ink-3); color: var(--ink); }
 .seg input:checked + span { background: var(--ink); color: var(--night); border-color: var(--ink); }
 .seg input:focus-visible + span { outline: 2px solid var(--sodium); outline-offset: 2px; }
+.seg input:disabled + span { opacity: .48; cursor: not-allowed; }
 
 .actions { display: flex; gap: 6px; }
 .seed { font-variant-numeric: tabular-nums; color: var(--ink-3); }
@@ -223,10 +232,7 @@ legend { padding: 0; }
   width: 240px;
   margin: 0;
   padding: 14px 16px;
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 8px 14px;
-  align-items: center;
+  display: block;
   font-size: 13px;
   color: var(--ink-2);
   background: var(--panel);
@@ -235,8 +241,10 @@ legend { padding: 0; }
   box-shadow: 0 18px 50px -12px rgb(0 0 0 / .6);
 }
 .keys[hidden] { display: none; }
-.keys dt { justify-self: start; }
-.keys dd { margin: 0; }
+.keys-list { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: center; margin: 0; }
+.keys-list dt { justify-self: start; }
+.keys-list dd { margin: 0; }
+.keys-hint { margin: 0 0 10px; color: var(--ink); font-size: 12px; }
 kbd {
   font: 500 11px/1 var(--sans);
   padding: 4px 7px;
@@ -251,18 +259,20 @@ footer {
   bottom: calc(var(--pad) + env(safe-area-inset-bottom));
   font-size: 12px;
   letter-spacing: .04em;
-  color: var(--ink-3);
+  color: var(--ink);
   text-shadow: 0 1px 10px rgb(0 0 0 / .7);
 }
 footer p { margin: 0; }
 footer a {
   display: inline-block;
   padding: 14px 0;
-  color: var(--ink-2);
+  color: var(--ink);
+  text-shadow: 0 1px 8px rgb(0 0 0 / .85);
   text-decoration-color: var(--line-2);
   text-underline-offset: .3em;
 }
 footer a:hover { color: var(--ink); text-decoration-color: currentColor; }
+button:disabled, input:disabled { opacity: .48; cursor: not-allowed; }
 
 .sr-only {
   position: absolute;
@@ -295,10 +305,10 @@ footer a:hover { color: var(--ink); text-decoration-color: currentColor; }
 </head>
 <body>
 <main>
-<canvas id="gl" role="img" aria-label="A live, procedurally generated city. Drag to orbit, scroll or pinch to zoom."></canvas>
+<canvas id="gl" tabindex="0" role="img" aria-label="A live, procedurally generated city. Drag or use arrow keys to orbit; scroll, pinch, or use plus and minus to zoom. Focus this scene to use the documented city shortcuts."></canvas>
 
 <figure id="fallback" hidden>
-  <img src="still.webp" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
+  <img data-src="still.webp" loading="lazy" decoding="async" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
   <figcaption>Your browser can't run WebGL2, so this is a still frame from the live city.</figcaption>
 </figure>
 </main>
@@ -311,7 +321,7 @@ footer a:hover { color: var(--ink); text-decoration-color: currentColor; }
 <section class="panel" id="panel" data-open="false" aria-labelledby="panel-title">
   <h2 class="sr-only" id="panel-title">City controls</h2>
   <div class="bar">
-    <button type="button" id="pause" class="icon-btn pause" aria-pressed="false" aria-label="Pause motion">
+    <button type="button" id="pause" class="icon-btn pause" aria-label="Pause motion">
       <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true" id="pause-icon"><rect x="4" y="3" width="2.6" height="10" rx="1"/><rect x="9.4" y="3" width="2.6" height="10" rx="1"/></svg>
     </button>
     <button class="icon-btn toggle" id="toggle" type="button" aria-expanded="false" aria-controls="ctl" aria-label="Show controls">
@@ -323,8 +333,8 @@ footer a:hover { color: var(--ink); text-decoration-color: currentColor; }
     <div class="grp">
       <label class="row-label" for="time">Time of day</label>
       <div class="time-row">
-        <input type="range" id="time" min="0" max="24" step="0.05" value="18.4" aria-valuetext="18:24">
-        <output id="time-out" for="time">18:24</output>
+        <input type="range" id="time" min="0" max="24" step="0.05" value="18.4">
+        <span id="time-out" aria-hidden="true">18:24</span>
         <button type="button" id="auto" aria-pressed="true">Auto</button>
       </div>
     </div>
@@ -347,14 +357,19 @@ footer a:hover { color: var(--ink); text-decoration-color: currentColor; }
         <button type="button" id="keys-btn" class="icon-btn" aria-expanded="false" aria-controls="keys" aria-label="Keyboard shortcuts">
           <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><rect x="1.5" y="4" width="13" height="8.5" rx="1.6"/><path d="M4 7h.01M6.5 7h.01M9 7h.01M11.5 7h.01M5 10h6"/></svg>
         </button>
-        <dl class="keys" id="keys" hidden>
-          <dt><kbd>Space</kbd></dt><dd>pause or play</dd>
-          <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>half an hour back or on</dd>
-          <dt><kbd>T</kbd></dt><dd>auto time</dd>
-          <dt><kbd>W</kbd></dt><dd>next weather</dd>
-          <dt><kbd>N</kbd></dt><dd>new city</dd>
-          <dt><kbd>H</kbd></dt><dd>hide controls</dd>
-        </dl>
+        <div class="keys" id="keys" hidden>
+          <p class="keys-hint">Focus the city scene to use these keys.</p>
+          <dl class="keys-list">
+            <dt><kbd>Space</kbd></dt><dd>pause or play</dd>
+            <dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>half an hour back or on</dd>
+            <dt><kbd>T</kbd></dt><dd>auto time</dd>
+            <dt><kbd>W</kbd></dt><dd>next weather</dd>
+            <dt><kbd>N</kbd></dt><dd>new city</dd>
+            <dt><kbd>H</kbd></dt><dd>hide controls</dd>
+            <dt><kbd>← ↑ → ↓</kbd></dt><dd>orbit the camera</dd>
+            <dt><kbd>+ −</kbd></dt><dd>zoom in or out</dd>
+          </dl>
+        </div>
       </div>
     </div>
   </form>
@@ -364,6 +379,13 @@ footer a:hover { color: var(--ink); text-decoration-color: currentColor; }
 
 <footer><p>made by <a href="https://snirsh.codes">Snir Sharristh</a></p></footer>
 
+<noscript>
+  <style>#panel, .caption p { display: none !important; }</style>
+  <figure id="nojs-fallback">
+    <img src="still.webp" alt="A still of the procedural city at night: towers of lit windows across a dark river, orange streets running to the horizon." width="1440" height="900">
+    <figcaption>Enable JavaScript to explore the live city. This is a still frame.</figcaption>
+  </figure>
+</noscript>
 <script src="city.js"></script>
 </body>
 </html>
