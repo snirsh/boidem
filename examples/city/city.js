@@ -145,6 +145,8 @@
     const boxes = [];
     const cyls = [];
     const glows = [];
+    const footprints = [];
+    const footprintCells = new Map();
     let windows = 0;
     let buildings = 0;
 
@@ -161,6 +163,19 @@
       if (d > 420 && d < 900) park = { bx, bz, x0: lineAt(bx), z0: lineAt(bz), x1: lineAt(bx + 2), z1: lineAt(bz + 2) };
     }
     const inPark = (bx, bz) => park && bx >= park.bx && bx < park.bx + 2 && bz >= park.bz && bz < park.bz + 2;
+
+    function addFootprint(x0, z0, x1, z1, height) {
+      const f = { x0, z0, x1, z1, height, stamp: 0 };
+      footprints.push(f);
+      for (let ix = Math.floor(x0 / 100); ix <= Math.floor(x1 / 100); ix++) {
+        for (let iz = Math.floor(z0 / 100); iz <= Math.floor(z1 / 100); iz++) {
+          const key = ix + ',' + iz;
+          let cell = footprintCells.get(key);
+          if (!cell) footprintCells.set(key, (cell = []));
+          cell.push(f);
+        }
+      }
+    }
 
     function piece(x, z, y0, h, w, d, taper, style, s, win, topY, kind) {
       boxes.push(x, z, y0, h, w, d, taper, style, s, win, topY, kind);
@@ -215,6 +230,7 @@
       let w = x1 - x0;
       let d = z1 - z0;
       buildings++;
+      addFootprint(x0, z0, x1, z1, H + Math.min(90, H * 0.2));
       const form = H > 130 ? pick(R(), [['box', 5], ['round', 1.5], ['taper', 1.3]]) : H > 80 ? pick(R(), [['box', 6], ['taper', 1]]) : 'box';
       const round = form === 'round';
       if (round) w = d = Math.min(w, d) * 1.04;
@@ -297,6 +313,7 @@
       const cx = (x0 + x1) / 2;
       const cz = (z0 + z1) / 2;
       buildings++;
+      addFootprint(x0, z0, x1, z1, HERO_H + 95);
       const pod = 30;
       piece(cx, cz, 0, pod, x1 - x0, z1 - z0, 1, STYLE.stone, s, 1, pod, KIND.body);
       let w = Math.min(x1 - x0, z1 - z0) * 0.8;
@@ -322,6 +339,7 @@
       const cz = (z0 + z1) / 2;
       const w = x1 - x0;
       const d = z1 - z0;
+      addFootprint(x0, z0, x1, z1, H + 5);
       piece(cx, cz, 0, H, w, d, 1, style, s, 1, H, KIND.body);
       roofClutter(cx, cz, H, w, d, style, s, true);
     }
@@ -411,6 +429,21 @@
       for (let bz = 0; bz < N; bz++) if (!inPark(bx, bz)) block(bx, bz, false);
       for (let bz = FAR0; bz < FAR1; bz++) block(bx, bz, true);
       yield;
+    }
+
+    // Short timber piers interrupt the otherwise clean river edge.
+    for (const [i, x] of [-720, -250, 235, 710].entries()) {
+      const z = RIVER0 + 32 + R() * 12;
+      const width = 18 + R() * 4;
+      piece(x, z + 55, 0, 2.2, width, 110, 1, STYLE.stone, R(), 0, 2.2, KIND.roof);
+      for (let j = 0; j < 5; j++) {
+        const pz = z + 12 + j * 20;
+        for (const side of [-1, 1]) {
+          const px = x + side * (width * 0.42);
+          piece(px, pz, 0, 5.5, 1.4, 1.4, 1, STYLE.stone, R(), 0, 5.5, KIND.roof);
+          if (j === 0 || j === 4) light(px, 6.5, pz, 1.1, [5.2, 2.2, 0.62], 0, i * 0.03);
+        }
+      }
     }
 
     // Streetlamps: both kerbs of every street, skipping intersections and water.
@@ -508,6 +541,8 @@
     return {
       seed,
       downtown,
+      footprints,
+      footprintCells,
       nCore,
       nCylCore,
       park: park ? [park.x0, park.z0, park.x1, park.z1] : [0, 0, 0, 0],
@@ -555,7 +590,7 @@ uniform float uTime;
 uniform vec3 uSunDir, uSunCol, uMoonDir, uZen, uHor, uSunGlow, uAmb, uGlowCol;
 uniform float uNight, uCloud, uRain, uWet, uFogD, uSnow, uSnowCover;
 uniform float uOcc, uOffice, uWinVis, uLamp, uOutScale, uMirror, uFogK;
-uniform vec2 uRes;
+uniform vec2 uRes, uCityCenter;
 uniform vec4 uCity;   // P, HALF, RIVER0, RIVER1
 uniform vec4 uPark;   // x0 z0 x1 z1
 
@@ -563,6 +598,14 @@ float hash11(float p) { p = fract(p * .1031); p *= p + 33.33; p *= p + p; return
 float hash12(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * .1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 vec2 hash22(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.xx + p3.yz) * p3.zy); }
 float hash13(vec3 p3) { p3 = fract(p3 * .1031); p3 += dot(p3, p3.zyx + 31.32); return fract((p3.x + p3.y) * p3.z); }
+vec3 encodeTarget(vec3 col, vec2 pixel) {
+  vec3 c = max(col * uOutScale, vec3(0.));
+  float dither = (hash12(pixel) - .5) / 255.;
+  return uOutScale < .5 ? clamp(sqrt(c) + dither, 0., 1.) : c;
+}
+vec3 decodeTarget(vec3 c) {
+  return uOutScale < .5 ? c * c / uOutScale : c / uOutScale;
+}
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p);
   f = f * f * (3. - 2. * f);
@@ -582,7 +625,11 @@ vec3 skyColor(vec3 d) {
   float sd = max(dot(d, uSunDir), 0.);
   float hz = exp(-abs(y) * 6.);
   col += uSunGlow * (pow(sd, 5.) * .5 * hz + pow(sd, 24.) * .5 + pow(sd, 400.) * 1.5) * (1. - .75 * uCloud);
-  col += uGlowCol * 4. * exp(-max(y, 0.) * 3.8);
+  vec2 core = uCityCenter - uCamPos.xz;
+  vec2 ray = d.xz;
+  float towardCore = max(dot(ray * inversesqrt(max(dot(ray, ray), 1e-4)), core * inversesqrt(max(dot(core, core), 1e-4))), 0.);
+  float cityDome = .01 + .99 * pow(towardCore, 20.);
+  col += uGlowCol * 7.2 * exp(-max(y, 0.) * 5.5) * cityDome;
   return col;
 }
 
@@ -609,6 +656,8 @@ vec3 fogColor(vec3 rd) {
 vec3 applyFog(vec3 col, vec3 wp) {
   vec3 rd;
   float f = fogAmount(wp, rd);
+  float distanceHaze = smoothstep(800., 2300., length(wp - uCamPos)) * .72;
+  f = 1. - (1. - f) * (1. - distanceHaze);
   // Low fog is lit from below by sodium lamps; it cools toward the tops.
   vec3 fc = fogColor(rd) + uLamp * vec3(.075, .042, .02) * min(1., uFogD * 120.) * exp(-max(wp.y, 0.) / 60.);
   return mix(col, fc, f);
@@ -812,16 +861,17 @@ void main() {
   wall *= 1. - .35 * uWet;
   if (roof) {
     wall = vec3(.13, .12, .115) * (.75 + .5 * vnoise(vW.xz * .3));
-    wall = mix(wall, vec3(.82, .85, .9), uSnowCover * smoothstep(.2, .6, vnoise(vW.xz * .5 + 3.)) * .6 + uSnowCover * .38);
+    wall = mix(wall, vec3(1.05, 1.08, 1.14), uSnowCover * smoothstep(.2, .6, vnoise(vW.xz * .5 + 3.)) * .6 + uSnowCover * .38);
   }
   if (kind == 3) wall = vec3(.25, .24, .23);
 
   // Light: sun with shadows, sky ambient, streetlight uplight at the base, AO.
   float ndl = max(dot(n, uSunDir), 0.);
   float sh = ndl > 0. ? shadowAt(vW, n) : 0.;
-  float ao = mix(.32, 1., smoothstep(0., 55., vW.y));
-  ao *= mix(.75, 1., smoothstep(0., 3., vW.y));
-  vec3 amb = (uAmb + uGlowCol * (.35 + (roof ? 2.5 : .6) * uSnowCover)) * (.62 + .38 * n.y) * ao;
+  float ao = mix(.22, 1., smoothstep(0., 55., vW.y));
+  ao *= mix(.64, 1., smoothstep(0., 3., vW.y));
+  vec3 amb = (uAmb + uGlowCol * (.35 + (roof ? 2.5 : .6) * uSnowCover)
+            + uSnowCover * vec3(.14, .17, .22)) * (.62 + .38 * n.y) * ao;
   vec3 bounce = uSunCol * .06 * max(uSunDir.y, 0.) * (1. - abs(n.y)) * ao;
   vec3 uplight = vec3(1., .5, .2) * uLamp * .55 * exp(-vW.y / 16.) * (1. - abs(n.y));
   vec3 diffuse = wall * (uSunCol * ndl * sh + amb + bounce + uplight);
@@ -864,7 +914,7 @@ void main() {
   }
 
   col = applyFog(col, vW);
-  outColor = vec4(col * uOutScale, 1.);
+  outColor = vec4(encodeTarget(col, gl_FragCoord.xy), 1.);
 }`;
 
   const DEPTH_FS = `#version 300 es
@@ -943,7 +993,9 @@ void main() {
   vec2 d = p - lc;
   vec2 w = vec2(sw(li.x), sw(li.y));
   vec2 ad = abs(d);
-  bool water = p.y > uCity.z && p.y < uCity.w;
+  float shore0 = uCity.z + sin(p.x * .011) * 20. + sin(p.x * .027 + 1.1) * 8. + sin(p.x * .004 + 2.) * 7.;
+  float shore1 = uCity.w + sin(p.x * .009 + 2.3) * 13. + sin(p.x * .021) * 6.;
+  bool water = p.y > shore0 && p.y < shore1;
   bool modelled = abs(p.x) < H + 4. && p.y > -H - 4. && p.y < H + 1004.;
 
   // Distance-based simplification so the grid never shimmers.
@@ -1005,8 +1057,11 @@ void main() {
     vec2 hc = floor(p / 14.);
     float hh = hash12(hc);
     vec2 hp = fract(p / 14.) - .5;
-    float dot1 = (1. - smoothstep(.06, .2, length(hp))) * step(.72, hh);
-    houses = mix(dot1, .28 * .08, smoothstep(.15, .9, pix / 14.)) * mix(.4, 1., smoothstep(.3, .7, fbm(p * .004 + 4.)));
+    float dot1 = (1. - smoothstep(.06, .2, length(hp))) * step(.76, hh);
+    float district = mix(.12, 1., smoothstep(.18, .78, hash12(floor(p / 140.) + 83.)));
+    float blockActivity = mix(.55, 1., hash12(floor(p / 42.) + 19.));
+    houses = mix(dot1, .24 * .08, smoothstep(.15, .9, pix / 14.))
+      * mix(.4, 1., smoothstep(.3, .7, fbm(p * .004 + 4.))) * district * blockActivity;
   }
 
   // Snow and slush.
@@ -1031,7 +1086,8 @@ void main() {
 
   // Lighting.
   float sh = shadowAt(vW, vec3(0, 1, 0));
-  vec3 lightIn = uSunCol * max(uSunDir.y, 0.) * sh + uAmb + uGlowCol * (.6 + 2. * uSnowCover);
+  vec3 lightIn = uSunCol * max(uSunDir.y, 0.) * sh + uAmb + uGlowCol * (.6 + 2. * uSnowCover)
+               + uSnowCover * vec3(.22, .25, .3);
   // Streetlamps: real pools up close; far away, an emissive lattice of
   // street light that averages out before it can alias.
   vec3 lampCol = (abs(d.x) < abs(d.y) ? sw(li.x) : sw(li.y)) > 20. ? vec3(1., .72, .45) : vec3(1., .46, .16);
@@ -1046,7 +1102,10 @@ void main() {
     vec3 farL = lampCol * .075 * lattice * hood;
     lampLight = mix(nearL, farL, smoothstep(2., 9., pix)) * uLamp;
   }
-  vec3 col = alb * lightIn + lampLight + vec3(1., .62, .32) * houses * .8 * uLamp;
+  float houseTint = hash12(floor(p / 14.) + 11.);
+  vec3 houseGlow = houseTint < .46 ? vec3(1., .48, .2) : houseTint < .72 ? vec3(1., .76, .48) : houseTint < .9 ? vec3(.58, .72, 1.) : vec3(.34, .5, 1.);
+  float houseBrightness = mix(.32, 1.25, hash12(floor(p / 14.) + 49.));
+  vec3 col = alb * lightIn + lampLight + houseGlow * houses * houseBrightness * .8 * uLamp;
 
   // Reflections: the planar mirror pass, stretched into streaks on wet asphalt.
   float fres = .02 + .98 * pow(max(1. - clamp(V.y, 0., 1.), 0.), 5.);
@@ -1066,11 +1125,10 @@ void main() {
   if (uReflOn > .5) {
     vec2 o = water ? vec2(nrm.x * .012, nrm.y * .03) : nrm * .025;
     float streak = water ? .006 : .009;
-    rc = texture(uRefl, suv + o).rgb * .34
-       + texture(uRefl, suv + o + vec2(0., -streak)).rgb * .26
-       + texture(uRefl, suv + o + vec2(0., -streak * 2.2)).rgb * .22
-       + texture(uRefl, suv + o + vec2(0., -streak * 3.6)).rgb * .18;
-    rc /= uOutScale;
+    rc = decodeTarget(texture(uRefl, suv + o).rgb) * .34
+       + decodeTarget(texture(uRefl, suv + o + vec2(0., -streak)).rgb) * .26
+       + decodeTarget(texture(uRefl, suv + o + vec2(0., -streak * 2.2)).rgb) * .22
+       + decodeTarget(texture(uRefl, suv + o + vec2(0., -streak * 3.6)).rgb) * .18;
   } else {
     rc = fogColor(reflect(-V, vec3(0, 1, 0))) * .6 + uGlowCol * .5;
   }
@@ -1078,10 +1136,10 @@ void main() {
   if (water) {
     vec3 deep = vec3(.006, .012, .016) * (uAmb * 4. + .2) + uSunCol * max(uSunDir.y, 0.) * .015;
     deep = mix(deep, fogColor(V) * .58 + vec3(.014, .018, .024), smoothstep(.0012, .008, uFogD));
-    float edge = smoothstep(uCity.z, uCity.z + 6., p.y) * (1. - smoothstep(uCity.w - 6., uCity.w, p.y));
+    float edge = smoothstep(shore0, shore0 + 6., p.y) * (1. - smoothstep(shore1 - 6., shore1, p.y));
     col = mix(vec3(.12, .11, .1) * lightIn, deep, edge);
     refl *= edge;
-  } else if (p.y > uCity.z - 22. && p.y < uCity.w + 30. && isRoad < .5) {
+  } else if (p.y > shore0 - 22. && p.y < shore1 + 30. && isRoad < .5) {
     col = vec3(.15, .14, .13) * (lightIn + vec3(1., .5, .2) * uLamp * .5);
   }
   col = mix(col, rc, clamp(refl, 0., 1.));
@@ -1097,10 +1155,10 @@ void main() {
   // height-fog blend erases the river into the same flat color as the sky.
   float fogWater = smoothstep(.002, .008, uFogD);
   if (water && uReflOn > .5) col = mix(col, rc, fogWater * .25);
-  float farHaze = smoothstep(900., 1900., dist) * .86;
+  float farHaze = smoothstep(600., 1700., dist) * .995;
   if (water) farHaze *= mix(1., .38, fogWater);
   col = mix(col, fogColor(normalize(vW - uCamPos)), farHaze);
-  outColor = vec4(col * uOutScale, 1.);
+  outColor = vec4(encodeTarget(col, gl_FragCoord.xy), 1.);
 }`;
 
   // Cars: a box body and a glass cabin, placed entirely on the GPU.
@@ -1165,7 +1223,7 @@ void main() {
   col += env * fres * (vPart > .5 ? .9 : .35);
   if (vPart > .5) col = col * .15 + env * .2;
   col = applyFog(col, vW);
-  outColor = vec4(col * uOutScale, 1.);
+  outColor = vec4(encodeTarget(col, gl_FragCoord.xy), 1.);
 }`;
 
   // Shared glow fragment: a soft capsule, used for lamps, aviation lights,
@@ -1180,7 +1238,7 @@ void main() {
   float r2 = x * x + vQ.y * vQ.y;
   float core = exp(-r2 * 3.2);
   float trail = vLen > 0. ? mix(1., .25, clamp(vQ.x / max(vLen, 1e-3), 0., 1.)) : 1.;
-  outColor = vec4(vCol * core * trail * uOutScale, 1.);
+  outColor = vec4(encodeTarget(vCol * core * trail, gl_FragCoord.xy), 1.);
 }`;
 
   // Projects a light segment A->B into a camera-facing capsule with a minimum
@@ -1249,7 +1307,7 @@ void main() {
   float lx = (head ? 2.32 : -2.32) * len;
   vec3 A = base + vec3(fwd.x * lx + side.x * sx, .72, fwd.y * lx + side.y * sx);
   vec2 trailDir = -fwd;
-  float trail = iM.y * .75;
+  float trail = iM.y * 1.65;
   vec3 B = A + vec3(trailDir.x, 0., trailDir.y) * trail;
   vec3 toCam = normalize(uCamPos - A);
   float facing = dot(vec3(fwd.x, 0., fwd.y), toCam);
@@ -1258,7 +1316,7 @@ void main() {
   if (head) col = vec3(6., 5., 3.7) * mix(.25, 1.3, smoothstep(-.3, .6, facing));
   else col = vec3(5.5, .3, .1) * mix(.35, 1.1, (1. - smoothstep(-.6, .3, facing)));
   col *= uHeadOn * fade / (halo * .7 + .3);
-  capsule(A, B, .36 * halo, col, 1.15);
+  capsule(A, B, .43 * halo, col, 1.15);
 }`;
 
   const PARTICLE_VS = `${COMMON}${CAPSULE_FN}
@@ -1312,7 +1370,7 @@ void main() {
     float sr = length(fract(sd) - jit);
     float star = step(.985, sh) * exp(-sr * sr * 40.) * (.6 + .4 * sin(uTime * (1. + sh * 3.) + sh * 90.));
     star *= max(sh - .985, 0.) * 1000.;
-    col += vec3(.75, .82, 1.) * star * .07 * uNight * clear * clear * smoothstep(.02, .3, d.y);
+    col += vec3(.75, .82, 1.) * star * .18 * uNight * clear * clear * smoothstep(.02, .3, d.y);
 
     // Moon: a long-lens disc with maria and limb darkening, amber when low.
     float md = dot(d, uMoonDir);
@@ -1337,7 +1395,7 @@ void main() {
     vec2 uv = d.xz / (d.y + .12) * .9 + vec2(uTime * .004, uTime * .0015);
     float n = fbm(uv * 1.3);
     float n2 = fbm(uv * 3.1 + 7.);
-    float cov = mix(.66, .2, uCloud);
+    float cov = mix(.76, .2, uCloud);
     float cl = smoothstep(cov, cov + .28, n * .8 + n2 * .3);
     float thick = smoothstep(cov, cov + .6, n);
     cl *= exp(-uFogD * 170.);
@@ -1352,9 +1410,9 @@ void main() {
   }
 #endif
   // Meet the ground fog at the horizon with the same lamp-lit colour.
-  float hz = (1. - smoothstep(-.02, .14, d.y)) * min(1., uFogD * 90.);
+  float hz = (1. - smoothstep(-.02, .14, d.y)) * max(.2, min(1., uFogD * 90.));
   col = mix(col, fogColor(d) + uLamp * vec3(.075, .042, .02) * min(1., uFogD * 120.), hz);
-  outColor = vec4(col * uOutScale, 1.);
+  outColor = vec4(encodeTarget(col, gl_FragCoord.xy), 1.);
 }`;
 
   const POST_VS = `#version 300 es
@@ -1371,7 +1429,7 @@ precision highp float;
 uniform sampler2D uSrc;
 uniform vec2 uTexel;
 uniform float uFirst;
-uniform float uInScale;
+uniform float uOutScale;
 in vec2 vUv;
 out vec4 o;
 // A non-finite HDR texel (NaN, or a half-float overflow) would spread through
@@ -1381,15 +1439,21 @@ vec3 finite(vec3 c) {
   bvec3 bad = equal(e, uvec3(0x7f800000u));
   return vec3(bad.x ? 0. : c.x, bad.y ? 0. : c.y, bad.z ? 0. : c.z);
 }
+vec3 decodeTarget(vec3 c) { return uOutScale < .5 ? c * c / uOutScale : c; }
+float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))) - .5; }
+vec3 encodeTarget(vec3 c, vec2 p) {
+  vec3 e = uOutScale < .5 ? sqrt(max(c * uOutScale, vec3(0.))) : c;
+  return uOutScale < .5 ? clamp(e + dither(p) / 255., 0., 1.) : e;
+}
 vec3 tap(vec2 uv) {
-  vec3 c = finite(texture(uSrc, uv).rgb) * uInScale;
+  vec3 c = decodeTarget(finite(texture(uSrc, uv).rgb));
   if (uFirst > .5) c = min(c, vec3(60.)) / (1. + dot(c, vec3(.2126, .7152, .0722)) * .25);
   return c;
 }
 void main() {
   vec2 h = uTexel;
   vec3 s = tap(vUv) * 4. + tap(vUv - h) + tap(vUv + h) + tap(vUv + vec2(h.x, -h.y)) + tap(vUv - vec2(h.x, -h.y));
-  o = vec4(s / 8., 1.);
+  o = vec4(encodeTarget(s / 8., gl_FragCoord.xy), 1.);
 }`;
 
   const UP_FS = `#version 300 es
@@ -1397,15 +1461,22 @@ precision highp float;
 uniform sampler2D uSrc;
 uniform sampler2D uSrc2;
 uniform vec2 uTexel;
+uniform float uOutScale;
 in vec2 vUv;
 out vec4 o;
+vec3 decodeTarget(vec3 c) { return uOutScale < .5 ? c * c / uOutScale : c; }
+float dither(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))) - .5; }
+vec3 encodeTarget(vec3 c, vec2 p) {
+  vec3 e = uOutScale < .5 ? sqrt(max(c * uOutScale, vec3(0.))) : c;
+  return uOutScale < .5 ? clamp(e + dither(p) / 255., 0., 1.) : e;
+}
 void main() {
   vec2 h = uTexel;
-  vec3 s = texture(uSrc, vUv + vec2(-h.x * 2., 0.)).rgb + texture(uSrc, vUv + vec2(-h.x, h.y)).rgb * 2.
-         + texture(uSrc, vUv + vec2(0., h.y * 2.)).rgb + texture(uSrc, vUv + vec2(h.x, h.y)).rgb * 2.
-         + texture(uSrc, vUv + vec2(h.x * 2., 0.)).rgb + texture(uSrc, vUv + vec2(h.x, -h.y)).rgb * 2.
-         + texture(uSrc, vUv + vec2(0., -h.y * 2.)).rgb + texture(uSrc, vUv + vec2(-h.x, -h.y)).rgb * 2.;
-  o = vec4(s / 12. + texture(uSrc2, vUv).rgb, 1.);
+  vec3 s = decodeTarget(texture(uSrc, vUv + vec2(-h.x * 2., 0.)).rgb) + decodeTarget(texture(uSrc, vUv + vec2(-h.x, h.y)).rgb) * 2.
+         + decodeTarget(texture(uSrc, vUv + vec2(0., h.y * 2.)).rgb) + decodeTarget(texture(uSrc, vUv + vec2(h.x, h.y)).rgb) * 2.
+         + decodeTarget(texture(uSrc, vUv + vec2(h.x * 2., 0.)).rgb) + decodeTarget(texture(uSrc, vUv + vec2(h.x, -h.y)).rgb) * 2.
+         + decodeTarget(texture(uSrc, vUv + vec2(0., -h.y * 2.)).rgb) + decodeTarget(texture(uSrc, vUv + vec2(-h.x, -h.y)).rgb) * 2.;
+  o = vec4(encodeTarget(s / 12. + decodeTarget(texture(uSrc2, vUv).rgb), gl_FragCoord.xy), 1.);
 }`;
 
   // Composite: bloom, anamorphic streak, exposure, ACES, grade, vignette, grain.
@@ -1436,15 +1507,16 @@ vec3 finite(vec3 c) {
   bvec3 bad = equal(e, uvec3(0x7f800000u));
   return vec3(bad.x ? 0. : c.x, bad.y ? 0. : c.y, bad.z ? 0. : c.z);
 }
+vec3 decodeTarget(vec3 c) { return uInScale > 2. ? c * c * uInScale : c; }
 
 void main() {
-  vec3 c = finite(texture(uScene, vUv).rgb) * uInScale;
+  vec3 c = finite(decodeTarget(texture(uScene, vUv).rgb));
   if (uBloomOn > .5) {
-    vec3 b = texture(uBloom, vUv).rgb;
+    vec3 b = decodeTarget(texture(uBloom, vUv).rgb);
     vec3 st = vec3(0.);
     for (int i = -7; i <= 7; i++) {
       float w = exp(-float(i * i) / 18.);
-      st += texture(uStreak, vUv + vec2(float(i) * uStreakTexel.x * 2.5, 0.)).rgb * w;
+      st += decodeTarget(texture(uStreak, vUv + vec2(float(i) * uStreakTexel.x * 2.5, 0.)).rgb) * w;
     }
     st /= 7.5;
     c = c + b * uBloomK + st * uStreakK * vec3(.55, .7, 1.);
@@ -1740,9 +1812,9 @@ void main() {
   // Quality ladder: measured frame times walk this table with hysteresis.
   const TIERS = [
     { name: 'ultra', scale: 1, msaa: 4, shadow: 2048, refl: 0.5, bloom: 5, cars: 1, rain: 12000, clutter: true },
-    { name: 'high', scale: 0.85, msaa: 0, shadow: 2048, refl: 0.5, bloom: 5, cars: 1, rain: 9000, clutter: true },
-    { name: 'medium', scale: 0.85, msaa: 0, shadow: 1024, refl: 0.4, bloom: 4, cars: 0.75, rain: 3000, clutter: true },
-    { name: 'low', scale: 0.55, msaa: 0, shadow: 0, refl: 0, bloom: 4, cars: 0.5, rain: 1800 },
+    { name: 'high', scale: 0.82, msaa: 0, shadow: 2048, refl: 0.5, bloom: 5, cars: 1, rain: 9000, clutter: true },
+    { name: 'medium', scale: 0.65, msaa: 0, shadow: 1024, refl: 0.4, bloom: 4, cars: 0.75, rain: 3000, clutter: true },
+    { name: 'low', scale: 0.5, msaa: 0, shadow: 0, refl: 0, bloom: 4, cars: 0.5, rain: 1800 },
     { name: 'minimal', scale: 0.36, msaa: 0, shadow: 0, refl: 0, bloom: 3, cars: 0.18, rain: 700, canvas: 0.36 },
   ];
 
@@ -1761,12 +1833,12 @@ void main() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cssW = Math.max(1, canvas.clientWidth);
     const cssH = Math.max(1, canvas.clientHeight);
-    const s = dpr * tier.scale * state.dynScale;
+    const s = dpr * state.dynScale;
     const w = Math.max(16, Math.round(cssW * s));
     const h = Math.max(16, Math.round(cssH * s));
     // The canvas keeps a sharper backbuffer than the scene except on the
     // lowest tier, where even the composite pass has to get cheaper.
-    const canvasScale = dpr * (tier.canvas || Math.max(tier.scale, 0.75));
+    const canvasScale = dpr * (tier.canvas || Math.max(state.dynScale, 0.75));
     canvas.width = Math.round(cssW * canvasScale);
     canvas.height = Math.round(cssH * canvasScale);
     try {
@@ -1880,7 +1952,7 @@ void main() {
 
   const DAY_SECONDS = 150;
   const WEATHER = {
-    clear: { cloud: 0.12, rain: 0, snow: 0, fog: 0.00022, wet: 0, cover: 0, fogK: 0.0045 },
+    clear: { cloud: 0.12, rain: 0, snow: 0, fog: 0.00014, wet: 0, cover: 0, fogK: 0.0038 },
     overcast: { cloud: 0.88, rain: 0, snow: 0, fog: 0.0005, wet: 0, cover: 0, fogK: 0.004 },
     rain: { cloud: 1, rain: 1, snow: 0, fog: 0.0017, wet: 1, cover: 0, fogK: 0.0035 },
     fog: { cloud: 0.5, rain: 0, snow: 0, fog: 0.008, wet: 0.4, cover: 0, fogK: 0.024 },
@@ -1901,18 +1973,18 @@ void main() {
 
   // Sun elevation (deg) -> sky. Art-directed rather than physically solved.
   const SKY = [
-    [-20, { zen: [0.002, 0.0048, 0.019], hor: [0.005, 0.0085, 0.022], glow: [0, 0, 0] }],
-    [-11, { zen: [0.0025, 0.0055, 0.022], hor: [0.01, 0.013, 0.034], glow: [0.006, 0.004, 0.008] }],
-    [-6, { zen: [0.004, 0.009, 0.042], hor: [0.07, 0.042, 0.085], glow: [0.2, 0.06, 0.05] }],
+    [-20, { zen: [0.0015, 0.004, 0.028], hor: [0.004, 0.008, 0.024], glow: [0, 0, 0] }],
+    [-11, { zen: [0.0018, 0.006, 0.034], hor: [0.009, 0.013, 0.05], glow: [0.006, 0.004, 0.008] }],
+    [-6, { zen: [0.004, 0.012, 0.055], hor: [0.07, 0.045, 0.11], glow: [0.2, 0.06, 0.05] }],
     [-4, { zen: [0.006, 0.014, 0.055], hor: [0.16, 0.062, 0.09], glow: [0.55, 0.17, 0.06] }],
     [-1, { zen: [0.018, 0.032, 0.12], hor: [0.43, 0.17, 0.13], glow: [1.25, 0.39, 0.1] }],
-    [1, { zen: [0.045, 0.088, 0.24], hor: [0.74, 0.35, 0.18], glow: [1.55, 0.51, 0.13] }],
-    [2, { zen: [0.07, 0.13, 0.3], hor: [0.95, 0.46, 0.2], glow: [1.5, 0.55, 0.14] }],
-    [8, { zen: [0.09, 0.2, 0.46], hor: [0.86, 0.6, 0.4], glow: [1.1, 0.52, 0.2] }],
+    [1, { zen: [0.045, 0.088, 0.24], hor: [0.78, 0.31, 0.11], glow: [1.8, 0.42, 0.06] }],
+    [2, { zen: [0.07, 0.13, 0.3], hor: [1.02, 0.42, 0.12], glow: [1.7, 0.46, 0.07] }],
+    [8, { zen: [0.09, 0.2, 0.46], hor: [1.05, 0.56, 0.28], glow: [1.25, 0.58, 0.17] }],
     [25, { zen: [0.03, 0.13, 0.5], hor: [0.4, 0.53, 0.72], glow: [0.45, 0.36, 0.26] }],
     [70, { zen: [0.025, 0.12, 0.48], hor: [0.36, 0.5, 0.72], glow: [0.35, 0.3, 0.25] }],
   ];
-  const SUN = [[-3, [0, 0, 0]], [0, [0.9, 0.22, 0.05]], [3, [3.1, 1.25, 0.38]], [10, [4.1, 2.5, 1.35]], [25, [4.4, 3.7, 2.95]], [70, [4.7, 4.3, 3.8]]];
+  const SUN = [[-3, [0, 0, 0]], [0, [1.2, 0.18, 0.025]], [3, [4.2, 1.3, 0.18]], [10, [4.8, 2.45, 0.72]], [25, [4.6, 3.7, 2.95]], [70, [4.9, 4.5, 4.0]]];
 
   const state = {
     seed: 1,
@@ -1932,6 +2004,7 @@ void main() {
     simTime: 0,
     camT: 0,
     camFrozen: false,
+    camMode: 'flyover',
     yaw: 0,
     pitch: 0,
     zoom: 1,
@@ -1977,7 +2050,7 @@ void main() {
     // behind the hero camera and the sun sets inside its frame.
     const th = ((hour - 7) / 24) * Math.PI * 2;
     const e = Math.asin(Math.sin(th) * 0.8);
-    const phi = (151 - (180 * th) / Math.PI) * (Math.PI / 180);
+    const phi = (95 - (180 * th) / Math.PI) * (Math.PI / 180);
     return [Math.cos(phi) * Math.cos(e), Math.sin(e), Math.sin(phi) * Math.cos(e)];
   }
 
@@ -1985,19 +2058,32 @@ void main() {
   function cameraKeys() {
     const c = city.downtown;
     const k = (x, y, z, tx, ty, tz) => ({ p: [c.x + x, y, c.z + z], t: [c.x + tx, ty, c.z + tz] });
+    const nearestLine = (x, avenueOnly = false) => {
+      let best = Infinity;
+      let line = 0;
+      for (let i = 0; i <= N; i++) {
+        if (avenueOnly && !isAvenue(i)) continue;
+        const d = Math.abs(lineAt(i) - x);
+        if (d < best) { best = d; line = lineAt(i); }
+      }
+      return line;
+    };
     const riverZ = RIVER1 + 70 - c.z;
-    return [
-      k(-340, 140, riverZ + 230, 80, 165, 0),
-      k(-80, 120, 900, 20, 150, -60),
-      k(520, 190, 760, 0, 140, -40),
-      k(900, 330, 120, 0, 90, -80),
-      k(620, 430, -800, -60, 40, 60),
-      k(-300, 300, -980, 30, 60, 0),
-      k(-900, 240, -300, 40, 120, 0),
-      k(-980, 190, 500, 0, 130, -20),
-      // Low avenue-level pass used for the rain still, away from the opening loop.
-      k(-100, 62, -70, -100, 17, -430),
-    ];
+    const avenueX = nearestLine(c.x - 100, true);
+    return {
+      loop: [
+        k(-340, 140, riverZ + 230, 80, 165, 0),
+        k(-80, 120, 900, 20, 150, -60),
+        k(520, 190, 760, 0, 140, -40),
+        k(900, 330, 120, 0, 90, -80),
+        k(620, 430, -800, -60, 40, 60),
+        k(-300, 300, -980, 30, 60, 0),
+        k(-900, 240, -300, 40, 120, 0),
+        k(-980, 190, 500, 0, 130, -20),
+      ],
+      // A dedicated avenue shot for rain, kept out of the closed flyover.
+      rain: { p: [avenueX, 62, c.z + 60], t: [avenueX, 16, c.z - 390] },
+    };
   }
   const SEG_SECONDS = 15;
   function catmull(a, b, c, d, t) {
@@ -2006,7 +2092,7 @@ void main() {
     return a.map((_, i) => 0.5 * (2 * b[i] + (-a[i] + c[i]) * t + (2 * a[i] - 5 * b[i] + 4 * c[i] - d[i]) * t2 + (-a[i] + 3 * b[i] - 3 * c[i] + d[i]) * t3));
   }
   function flyover(t) {
-    const keys = state.keys;
+    const keys = state.keys.loop;
     const n = keys.length;
     const u = (((t / SEG_SECONDS) % n) + n) % n;
     const i = Math.floor(u);
@@ -2018,8 +2104,45 @@ void main() {
     };
   }
 
+  let cameraCollisionStamp = 0;
+  function pushCameraOutside(eye) {
+    const cells = city && city.footprintCells;
+    if (!cells) return;
+    const margin = 11;
+    for (let pass = 0; pass < 4; pass++) {
+      const stamp = ++cameraCollisionStamp;
+      let pushed = false;
+      const ix0 = Math.floor((eye[0] - margin) / 100);
+      const ix1 = Math.floor((eye[0] + margin) / 100);
+      const iz0 = Math.floor((eye[2] - margin) / 100);
+      const iz1 = Math.floor((eye[2] + margin) / 100);
+      for (let ix = ix0; ix <= ix1; ix++) for (let iz = iz0; iz <= iz1; iz++) {
+        const nearby = cells.get(ix + ',' + iz);
+        if (!nearby) continue;
+        for (const f of nearby) {
+          if (f.stamp === stamp) continue;
+          f.stamp = stamp;
+          if (eye[1] >= f.height + margin) continue;
+          const x0 = f.x0 - margin, x1 = f.x1 + margin;
+          const z0 = f.z0 - margin, z1 = f.z1 + margin;
+          if (eye[0] <= x0 || eye[0] >= x1 || eye[2] <= z0 || eye[2] >= z1) continue;
+          const exits = [eye[0] - x0, x1 - eye[0], eye[2] - z0, z1 - eye[2]];
+          const side = exits.indexOf(Math.min(...exits));
+          if (side === 0) eye[0] = x0;
+          else if (side === 1) eye[0] = x1;
+          else if (side === 2) eye[2] = z0;
+          else eye[2] = z1;
+          pushed = true;
+        }
+      }
+      if (!pushed) break;
+    }
+  }
+
   function cameraPose() {
-    const { pos, target } = flyover(state.camT);
+    const pose = state.camFrozen && state.camMode === 'rain' ? state.keys.rain : flyover(state.camT);
+    const pos = pose.p || pose.pos;
+    const target = pose.t || pose.target;
     let off = subV(pos, target);
     const horiz = Math.hypot(off[0], off[2]);
     let dist = Math.hypot(horiz, off[1]);
@@ -2031,6 +2154,7 @@ void main() {
     off = [Math.cos(az) * Math.cos(el) * dist, Math.sin(el) * dist, Math.sin(az) * Math.cos(el) * dist];
     const eye = addV(target, off);
     eye[1] = clamp(eye[1], 12, 1800);
+    pushCameraOutside(eye);
     return { eye, target };
   }
 
@@ -2061,9 +2185,9 @@ void main() {
     sunCol = scaleV(sunCol, 1 - 0.82 * W.cloud - 0.1 * Math.min(1, W.fog * 300));
     // City glow: sodium light scattered back down by haze and cloud.
     const glowK = night * (0.55 + 0.9 * W.cloud + Math.min(1.2, W.fog * 120));
-    const cityGlow = scaleV(mixV([0.02, 0.0095, 0.0042], [0.016, 0.0118, 0.0105], W.cloud), glowK);
-    hor = addV(hor, scaleV(cityGlow, 0.25));
-    const amb = addV(addV(addV(scaleV(zen, 0.5), scaleV(hor, 0.18)), scaleV(glow, 0.12 * smooth(25, 4, elev) * smooth(-4, 2, elev))), scaleV([0.012, 0.007, 0.004], night));
+    const cityGlow = scaleV(mixV([0.04, 0.0095, 0.0025], [0.022, 0.013, 0.013], W.cloud), glowK);
+    hor = addV(hor, scaleV(cityGlow, 0.25 * (1 - night)));
+    const amb = scaleV(addV(addV(addV(scaleV(zen, 0.5), scaleV(hor, 0.18)), scaleV(glow, 0.12 * smooth(25, 4, elev) * smooth(-4, 2, elev))), scaleV([0.012, 0.007, 0.004], night)), mix(0.54, 1, night));
     // Art-directed moon: it rises at 18:30 just right of the hero camera's
     // axis and climbs slowly through the night, so it sits in the frame.
     const mh = (state.hour - 18.5 + 24) % 24;
@@ -2115,6 +2239,7 @@ void main() {
         uOutScale: G.hdr.outScale,
         uMirror: 0,
         uRes: [state.renderW, state.renderH],
+        uCityCenter: [city.downtown.x, city.downtown.z],
         uCity: [P, HALF, RIVER0, RIVER1],
         uPark: city.park,
         uProjY: proj[5],
@@ -2206,6 +2331,7 @@ void main() {
   }
 
   function render() {
+    if (!G || state.contextLost || !G.targets || !G.targets.scene) return false;
     const T = G.targets;
     const tier = TIERS[state.tier];
     const { eye, target } = cameraPose();
@@ -2278,7 +2404,7 @@ void main() {
     let src = T.scene;
     T.down.forEach((dst, i) => {
       bindTex(SAMPLERS.uSrc, src.tex);
-      fullscreen(G.progs.down, { uTexel: [0.5 / src.w, 0.5 / src.h], uFirst: i === 0 ? 1 : 0, uInScale: i === 0 ? 1 / G.hdr.outScale : 1 }, dst);
+      fullscreen(G.progs.down, { uTexel: [0.5 / src.w, 0.5 / src.h], uFirst: i === 0 ? 1 : 0, uOutScale: G.hdr.outScale }, dst);
       bindTex(SAMPLERS.uSrc, null);
       src = dst;
     });
@@ -2286,7 +2412,7 @@ void main() {
       const lower = i === T.down.length - 2 ? T.down[i + 1] : T.up[i + 1];
       bindTex(SAMPLERS.uSrc, lower.tex);
       bindTex(SAMPLERS.uSrc2, T.down[i].tex);
-      fullscreen(G.progs.up, { uTexel: [0.5 / lower.w, 0.5 / lower.h] }, T.up[i]);
+      fullscreen(G.progs.up, { uTexel: [0.5 / lower.w, 0.5 / lower.h], uOutScale: G.hdr.outScale }, T.up[i]);
       bindTex(SAMPLERS.uSrc, null);
       bindTex(SAMPLERS.uSrc2, null);
     }
@@ -2307,88 +2433,92 @@ void main() {
       uRes: [canvas.width, canvas.height],
     }, null);
     state.frames++;
+    return true;
   }
 
-  // Frame pacing and the quality ladder. Without GPU timers, rAF deltas are
-  // the signal: sustained slow frames step down; long smooth stretches probe
-  // one step up, and a probe that fails locks that tier out for a while.
+  // Frame pacing and the quality ladder. A brief half-resolution probe
+  // separates a real GPU bottleneck from a refresh-rate cap.
   const pacer = {
-    samples: [], windowStart: 0, lastChange: 0, probe: null,
+    samples: [], windowStart: 0, lastChange: 0, probe: null, capProbe: null,
     failedTier: -1, failedScale: -1, failures: 0, lockUntil: 0,
-    downgrade: null, cappedUntil: 0,
+    capChecked: false, capped: false,
   };
+  function tierForScale(scale) {
+    for (let i = 0; i < TIERS.length - 1; i++) if (scale > TIERS[i + 1].scale) return i;
+    return TIERS.length - 1;
+  }
+  function setRenderScale(scale) {
+    state.dynScale = clamp(scale, TIERS[TIERS.length - 1].scale, 1);
+    state.tier = tierForScale(state.dynScale);
+  }
   function adaptQuality(dt, now) {
     if (!pacer.samples.length) pacer.windowStart = now;
     pacer.samples.push(dt);
-    // A window closes after 40 frames or one second, whichever comes first.
-    if (pacer.samples.length < 40 && (now - pacer.windowStart < 1000 || pacer.samples.length < 3)) return;
+    const capProbeReady = pacer.capProbe && now >= pacer.capProbe.until && pacer.samples.length >= 12;
+    if (pacer.samples.length < 40 && (now - pacer.windowStart < 1000 || pacer.samples.length < 3) && !capProbeReady) return true;
     const sorted = pacer.samples.slice().sort((a, b) => a - b);
     const med = sorted[sorted.length >> 1];
     pacer.samples.length = 0;
     state.fps = 1000 / med;
+
+    if (pacer.capProbe && now >= pacer.capProbe.until) {
+      const before = pacer.capProbe;
+      pacer.capProbe = null;
+      pacer.capChecked = true;
+      if (Math.abs(med - before.median) < Math.max(2.5, before.median * .08)) {
+        setRenderScale(before.baseScale);
+        pacer.capped = true;
+        pacer.lastChange = now;
+        return allocTargets();
+      }
+      // The renderer responded to the probe. Keep the lower scale and
+      // continue down only if the median still exceeds the 21 ms budget.
+      pacer.lastChange = now - 1500;
+    }
+    if (pacer.capProbe) return true;
+
     if (pacer.probe && now <= pacer.probe.until && med > 21) {
       const failed = pacer.probe;
       pacer.failures++;
       pacer.failedTier = failed.tier;
       pacer.failedScale = failed.scale;
       pacer.lockUntil = now + Math.min(160000, 20000 * 2 ** Math.min(pacer.failures - 1, 3));
-      state.tier = failed.baseTier;
-      state.dynScale = failed.baseScale;
+      setRenderScale(failed.baseScale);
       pacer.probe = null;
-      pacer.downgrade = null;
       pacer.lastChange = now;
-      allocTargets();
-      return;
+      return allocTargets();
     }
     if (pacer.probe && now > pacer.probe.until) pacer.probe = null;
+    if (pacer.capped || now - pacer.lastChange < 1500) return true;
 
-    // A steady 30 Hz rAF cap looks slow even when rendering is cheap. If one
-    // resolution step leaves the median unchanged, restore it and pause the
-    // ladder instead of walking a capable GPU down to minimal.
-    if (pacer.downgrade && now >= pacer.downgrade.until) {
-      const before = pacer.downgrade;
-      pacer.downgrade = null;
-      if (before.median > 24 && Math.abs(med - before.median) < Math.max(2.5, before.median * .08)) {
-        state.tier = before.tier;
-        state.dynScale = before.scale;
-        pacer.cappedUntil = now + 30000;
+    const minScale = TIERS[TIERS.length - 1].scale;
+    if (med > 21 && state.dynScale > minScale) {
+      if (!pacer.capChecked && !pacer.capProbe) {
+        const baseScale = state.dynScale;
+        const probeScale = baseScale > .5 ? .5 : minScale;
+        pacer.capProbe = { baseScale, median: med, scale: probeScale, until: now + 650 };
+        setRenderScale(probeScale);
         pacer.lastChange = now;
-        allocTargets();
-        return;
+        return allocTargets();
       }
-    }
-    if (pacer.downgrade && now < pacer.downgrade.until) return;
-    if (now < pacer.cappedUntil || now - pacer.lastChange < 1500) return;
-
-    if (med > 21 && state.tier < TIERS.length - 1) {
-      const before = { tier: state.tier, scale: state.dynScale, median: med };
-      if (state.dynScale > 0.82) state.dynScale = Math.max(0.82, state.dynScale - 0.09);
-      else {
-        state.tier = Math.min(TIERS.length - 1, state.tier + (med > 60 ? 2 : 1));
-        state.dynScale = 1;
-      }
-      pacer.downgrade = { ...before, until: now + 2200 };
+      setRenderScale(Math.max(minScale, state.dynScale * .9));
       pacer.probe = null;
       pacer.lastChange = now;
-      allocTargets();
+      return allocTargets();
     } else if (med < 17.6 && now - pacer.lastChange > 8000) {
-      const baseTier = state.tier;
       const baseScale = state.dynScale;
-      let tier = baseTier;
-      let scale = baseScale;
-      if (scale < 1) scale = Math.min(1, scale + 0.09);
-      else if (tier > 0) tier--;
-      else return;
+      const scale = Math.min(1, baseScale / .9);
+      if (scale === baseScale) return true;
+      const tier = tierForScale(scale);
 
       const repeatsFailure = tier === pacer.failedTier && scale >= pacer.failedScale;
-      if (repeatsFailure && now < pacer.lockUntil) return;
-      state.tier = tier;
-      state.dynScale = scale;
-      pacer.probe = { baseTier, baseScale, tier, scale, until: now + 6500 };
-      pacer.downgrade = null;
+      if (repeatsFailure && now < pacer.lockUntil) return true;
+      setRenderScale(scale);
+      pacer.probe = { baseScale, tier, scale, until: now + 6500 };
       pacer.lastChange = now;
-      allocTargets();
+      return allocTargets();
     }
+    return true;
   }
 
   let rafId = 0;
@@ -2400,7 +2530,14 @@ void main() {
     rafId = 0;
     if (!G || !G.ready || !G.city || !G.targets.scene || state.contextLost) return;
     const dt = lastT ? Math.min(0.1, (now - lastT) / 1000) : 0.016;
-    if (lastT && animating()) adaptQuality(now - lastT, now);
+    if (lastT && animating() && !adaptQuality(now - lastT, now)) {
+      lastT = 0;
+      return;
+    }
+    if (state.contextLost || !G.targets.scene) {
+      lastT = 0;
+      return;
+    }
     lastT = now;
     if (animating()) {
       state.simTime += dt;
@@ -2415,7 +2552,10 @@ void main() {
         state.zoom += (1 - state.zoom) * k;
       }
     }
-    render();
+    if (!render()) {
+      lastT = 0;
+      return;
+    }
     if (state.frames === 1) document.documentElement.dataset.ready = '1';
     updateCaption(false);
     if (animating()) rafId = requestAnimationFrame(tick);
@@ -2424,11 +2564,11 @@ void main() {
 
   // Draw one frame on demand (paused, reduced motion, input).
   function requestFrame() {
-    if (rafId || !G || !G.ready || !G.city || !G.targets.scene) return;
+    if (rafId || !G || !G.ready || !G.city || !G.targets.scene || state.contextLost) return;
     rafId = requestAnimationFrame(tick);
   }
   function startLoop() {
-    if (!rafId) rafId = requestAnimationFrame(tick);
+    if (!rafId && G && G.ready && G.city && G.targets.scene && !state.contextLost) rafId = requestAnimationFrame(tick);
   }
 
   // -------------------------------------------------- 7. UI, input, boot
@@ -2573,7 +2713,11 @@ void main() {
 
     window.addEventListener('keydown', (e) => {
       if (document.documentElement.dataset.fallback === '1' || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key.toLowerCase() === 'escape') closeKeys();
+      if (e.key === 'Escape' && !keysPop.hidden) {
+        closeKeys();
+        keysBtn.focus();
+        return;
+      }
       if (e.target !== canvas) return;
       const k = e.key.toLowerCase();
       if (k === ' ' ) { e.preventDefault(); setPaused(!state.paused); }
@@ -2676,8 +2820,7 @@ void main() {
     });
     canvas.addEventListener('webglcontextrestored', () => {
       state.contextLost = false;
-      if (initGL()) {
-        allocTargets();
+      if (initGL() && allocTargets()) {
         makeDummyShadow();
         whenProgramsReady(() => (animating() ? startLoop() : requestFrame()));
       }
@@ -2763,8 +2906,9 @@ void main() {
     setTimeScale(x) {
       state.timeScale = x;
     },
-    freezeCamera(on, t = 0) {
+    freezeCamera(on, t = 0, mode = 'flyover') {
       state.camFrozen = !!on;
+      state.camMode = on ? mode : 'flyover';
       if (on) {
         state.camT = t;
         state.yaw = state.pitch = 0;
@@ -2778,6 +2922,8 @@ void main() {
         tier: state.tier,
         tierName: TIERS[state.tier].name,
         dynScale: state.dynScale,
+        rafCapped: pacer.capped,
+        capChecked: pacer.capChecked,
         fps: Math.round(state.fps),
         paused: state.paused,
         reduced: state.reduced,
@@ -2809,6 +2955,7 @@ void main() {
     const seed = m ? parseInt(m[1], 10) : 1 + Math.floor(Math.random() * 99999);
     const mobile = matchMedia('(pointer: coarse)').matches || Math.min(screen.width, screen.height) < 700;
     state.tier = mobile ? 2 : 1;
+    state.dynScale = TIERS[state.tier].scale;
     setPanelOpen(false);
     state.seed = seed >>> 0 || 1;
     wireUI();
@@ -2821,7 +2968,10 @@ void main() {
     if (!initGL()) return showFallback();
     // Software rasterisers (SwiftShader, llvmpipe) start on the bottom rung:
     // a tier change there recompiles pipelines and stalls for seconds.
-    if (G.software) state.tier = TIERS.length - 1;
+    if (G.software) {
+      state.tier = TIERS.length - 1;
+      state.dynScale = TIERS[state.tier].scale;
+    }
     makeDummyShadow();
     // Shaders compile (in parallel where supported) while the city is built
     // in slices, and render targets allocate in a task of their own (about
@@ -2839,6 +2989,10 @@ void main() {
       state.keys = cameraKeys();
       if (!state.contextLost) buildCityBuffers();
       go();
+      if (G && G.ready && G.targets.scene && !state.contextLost) {
+        if (animating()) startLoop();
+        else requestFrame();
+      }
     });
     whenProgramsReady(go);
     setTimeout(() => {
