@@ -16,6 +16,9 @@
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
   },
+  "overrides": {
+    "path-to-regexp": "^6.3.0"
+  },
   "bin": {
     "boidem": "dist/cli/cli/bin.js"
   }
