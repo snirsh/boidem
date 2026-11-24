@@ -6,7 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
-    "build:cli": "rm -rf dist/cli && tsc -p tsconfig.cli.json",
+    "build:cli": "rm -rf dist/cli && tsc -p tsconfig.cli.json && chmod +x dist/cli/cli/bin.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },

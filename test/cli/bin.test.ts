@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -33,6 +33,11 @@ afterAll(() => server.close());
 describe('the built boidem binary', () => {
   it('lives outside the Vercel static output', () => {
     expect(relative(join(root, vercel.outputDirectory), bin).startsWith('..')).toBe(true);
+  });
+
+  it('is an executable node script, so an npm-linked boidem can run it directly', () => {
+    expect(readFileSync(bin, 'utf8').startsWith('#!/usr/bin/env node\n')).toBe(true);
+    expect(() => accessSync(bin, constants.X_OK)).not.toThrow();
   });
 
   it('prints help listing every command', async () => {
