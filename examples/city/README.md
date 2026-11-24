@@ -46,4 +46,4 @@ The response uses `Content-Security-Policy: sandbox allow-scripts allow-forms al
 
 Inspired by night aerials of Manhattan and Hong Kong, Shamus Young's *Pixel City*, and shader techniques from Inigo Quilez and Dave Hoskins. The dual-Kawase bloom follows Marius Bjørge's 2015 talk; the ACES fit is Stephen Hill's. The title uses Instrument Serif by Rodrigo Fuenzalida and Jordan Egstad under the SIL Open Font License 1.1.
 
-The repository has no license file; this code is © Snir Sharristh, all rights reserved. The embedded font retains its SIL Open Font License.
+This code is released under the MIT License; see the repository's LICENSE file. The embedded font keeps its SIL Open Font License 1.1; see OFL.txt at the repository root.
