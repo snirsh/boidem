@@ -8,10 +8,10 @@ It runs only on free tiers: Vercel Hobby for compute, Cloudflare R2 for storage.
 
 Lineage. Shopify's Quick ([shopify.engineering/quick](https://shopify.engineering/quick))
 contributes `init` (install agent skills, then let the agent publish), a small fixed
-feature set we say no to growing, and rate limiting added after abuse. Stash (the
-internal recipe boidem is cut down from) contributes the slug -> immutable deployment
-model, content-hash uploads, tar validation rules, signed agent upload sessions, the
-pinned Markdown renderer, and the CLI + remote MCP + stdio bridge surfaces.
+feature set we say no to growing, and rate limiting added after abuse. The rest is
+boidem's own: the slug -> immutable deployment model, content-hash uploads, tar
+validation rules, signed agent upload sessions, the pinned Markdown renderer, and the
+CLI + remote MCP + stdio bridge surfaces.
 
 ## 1. Architecture
 
