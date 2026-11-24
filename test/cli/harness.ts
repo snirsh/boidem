@@ -11,6 +11,7 @@ import { run } from '../../src/cli/main.js';
 import { handleDeployRequest } from '../../src/deploy.js';
 import { handleSiteRequest } from '../../src/serve/site.js';
 import { memoryStore } from '../../src/storage/memory.js';
+import { homeHandler } from '../../src/showcase/home.js';
 import { createSiteStore, parseSlugRecord, type SlugRecord } from '../../src/storage/store.js';
 
 export type Seen = { method: string; url: string; headers: IncomingMessage['headers']; body: string };
@@ -63,7 +64,9 @@ export async function startServer() {
     const request = new Request(`http://127.0.0.1${url}`, init);
     const response = url.startsWith('/_b/api/')
       ? await handleDeployRequest(request, url.split('?', 1)[0]!, { masterKey, store })
-      : await handleSiteRequest(request, url, createSiteStore(store));
+      : url === '/'
+        ? await homeHandler(store)(request)
+        : await handleSiteRequest(request, url, createSiteStore(store));
     res.statusCode = response.status;
     for (const [name, value] of response.headers) res.appendHeader(name, value);
     res.end(Buffer.from(await response.arrayBuffer()));

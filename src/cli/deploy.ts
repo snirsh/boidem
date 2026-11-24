@@ -11,6 +11,8 @@ export type DeployOptions = {
   replace: string | undefined;
   force: boolean;
   visibility: 'public' | 'private' | null;
+  // false keeps a public site off the home page; null keeps the slug's current setting.
+  listed: boolean | null;
 };
 type Upload = { sha256: string; url: string; headers: Record<string, string> };
 type Reply = { status: number; json: Record<string, unknown> };
@@ -33,7 +35,7 @@ export async function deploy(io: Io, opts: DeployOptions): Promise<void> {
   const post = poster(io.fetch, origin, device, slug);
   const manifest = { slug, kind: packed.kind, files: packed.files };
 
-  const proposed = await post(PROPOSE, { ...manifest, tarSha256: packed.tarSha256, replace, visibility: opts.visibility });
+  const proposed = await post(PROPOSE, { ...manifest, tarSha256: packed.tarSha256, replace, visibility: opts.visibility, listed: opts.listed });
   if (proposed.status !== 200) throw apiError(proposed, slug);
   if (proposed.json.unchanged === true) {
     await rememberDeploy(io.env, key, packed.manifest.deployId);

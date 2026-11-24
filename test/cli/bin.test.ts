@@ -1,5 +1,5 @@
 import { execFile, execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { accessSync, constants, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
@@ -35,6 +35,11 @@ describe('the built boidem binary', () => {
     expect(relative(join(root, vercel.outputDirectory), bin).startsWith('..')).toBe(true);
   });
 
+  it('is an executable node script, so an npm-linked boidem can run it directly', () => {
+    expect(readFileSync(bin, 'utf8').startsWith('#!/usr/bin/env node\n')).toBe(true);
+    expect(() => accessSync(bin, constants.X_OK)).not.toThrow();
+  });
+
   it('prints help listing every command', async () => {
     const { code, stdout } = await boidem(['--help']);
     expect(code).toBe(0);
@@ -58,11 +63,11 @@ describe('the built boidem binary', () => {
     const deployed = await boidem(['deploy', dir, '--slug', 'from-bin', '--public'], env);
     expect(deployed).toStrictEqual({
       code: 0,
-      stdout: 'slug: from-bin\nuploaded 2 of 2 files (12 bytes), 0 deduped\nhttps://p.snirsh.codes/from-bin/\n',
+      stdout: 'slug: from-bin\nuploaded 2 of 2 files (12 bytes), 0 deduped\nhttps://boidem.snirsh.codes/from-bin/\n',
       stderr: '',
     });
     expect(await server.get('/from-bin/')).toStrictEqual({ status: 200, body: 'built bin' });
     const again = await boidem(['deploy', dir, '--slug', 'from-bin'], env);
-    expect(again.stdout).toBe('slug: from-bin\nunchanged\nhttps://p.snirsh.codes/from-bin/\n');
+    expect(again.stdout).toBe('slug: from-bin\nunchanged\nhttps://boidem.snirsh.codes/from-bin/\n');
   });
 });

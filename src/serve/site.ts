@@ -14,6 +14,7 @@ type Outcome =
   | { kind: 'not-modified'; file: ManifestFile }
   | { kind: 'file'; file: ManifestFile; body: ReadableStream<Uint8Array> | null };
 
+export const SITE_ORIGIN = 'https://boidem.snirsh.codes';
 const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const RESERVED = new Set(['_b', 'api', 'admin', 'login', 'static', 'favicon.ico', 'robots.txt', '.well-known']);
 const UNSAFE_SEGMENT = /[/\\\x00-\x1f\x7f]|%(2e|2f|5c|00)/i;
