@@ -66,6 +66,37 @@ describe('r2Store', () => {
   });
 });
 
+describe('r2Store content encoding', () => {
+  // Mimics Cloudflare in front of R2: compressible types are gzipped and chunked unless the client asks for identity.
+  const r2Edge: typeof fetch = async (_input, init) => {
+    const body = '{"laptop":{"revoked":false}}';
+    const headers = new Headers({ 'content-type': 'application/json', etag: '"e1"' });
+    if (new Headers(init?.headers).get('accept-encoding') === 'identity') headers.set('content-length', String(body.length));
+    return new Response(init?.method === 'HEAD' ? null : body, { headers });
+  };
+
+  it('reads a compressible object through an edge that would otherwise strip Content-Length', async () => {
+    const store = r2Store(config, r2Edge);
+    const object = await store.get('devices.json');
+    expect(object?.size).toBe(28);
+    expect(await new Response(object?.body).text()).toBe('{"laptop":{"revoked":false}}');
+    expect(await store.head('devices.json')).toStrictEqual({ size: 28, etag: '"e1"' });
+  });
+
+  it('asks for identity on every request without signing it', async () => {
+    const fetch = fakeFetch(() => new Response('{}', { headers: { 'content-length': '2' } }));
+    const store = r2Store(config, fetch.impl);
+    await store.get('a');
+    await store.head('a');
+    await store.putJson('a', '{}');
+    expect(fetch.calls.map((c) => c.method)).toStrictEqual(['GET', 'HEAD', 'PUT']);
+    for (const call of fetch.calls) {
+      expect(call.headers.get('accept-encoding')).toBe('identity');
+      expect(call.headers.get('authorization')).not.toContain('accept-encoding');
+    }
+  });
+});
+
 describe('r2Store writes', () => {
   const at = (status: number, headers: Record<string, string> = {}, body: string | null = null) => () =>
     new Response(body, { status, headers });
@@ -108,6 +139,26 @@ describe('r2Store writes', () => {
   it('treats deleting a missing key as success and other failures as StoreError', async () => {
     await r2Store(config, fakeFetch(at(404)).impl).delete('x');
     await expect(r2Store(config, fakeFetch(at(500)).impl).delete('x')).rejects.toBeInstanceOf(StoreError);
+  });
+
+  it('lists every key under a prefix across pages with a signed ListObjectsV2', async () => {
+    const pages = [
+      '<ListBucketResult><IsTruncated>true</IsTruncated><Contents><Key>slugs/a.json</Key></Contents><Contents><Key>slugs/b&amp;c.json</Key></Contents><NextContinuationToken>t/1+=</NextContinuationToken></ListBucketResult>',
+      '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>slugs/d.json</Key></Contents></ListBucketResult>',
+    ];
+    const fetch = fakeFetch(() => new Response(pages.shift() ?? ''));
+    expect(await r2Store(config, fetch.impl).list('slugs/')).toStrictEqual(['slugs/a.json', 'slugs/b&c.json', 'slugs/d.json']);
+    const [first, second] = fetch.calls.map((c) => new URL(c.url));
+    expect(first?.pathname).toBe('/boidem');
+    expect(Object.fromEntries(first?.searchParams ?? [])).toStrictEqual({ 'list-type': '2', prefix: 'slugs/' });
+    expect(second?.searchParams.get('continuation-token')).toBe('t/1+=');
+    expect(fetch.calls[0]?.method).toBe('GET');
+    expect(fetch.calls[0]?.headers.get('authorization')).toMatch(/^AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE\//);
+  });
+
+  it('fails a list on an error status or an error inside a 200 body', async () => {
+    await expect(r2Store(config, fakeFetch(at(403, {}, '<Error/>')).impl).list('slugs/')).rejects.toThrow(StoreError);
+    await expect(r2Store(config, fakeFetch(at(200, {}, '<Error><Code>x</Code></Error>')).impl).list('slugs/')).rejects.toThrow(StoreError);
   });
 
   it('presigns a path-style PUT on a custom endpoint, binding length and type', () => {

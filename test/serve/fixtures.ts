@@ -25,6 +25,7 @@ export function site(
   slug: string,
   files: Record<string, FixtureFile>,
   visibility: 'public' | 'private' = 'public',
+  fields: Record<string, unknown> = {},
 ): Record<string, string | Uint8Array<ArrayBuffer>> {
   const entries = Object.entries(files).map(([path, f]) => [
     path,
@@ -44,6 +45,7 @@ export function site(
     visibility,
     createdAt: '2026-11-01T00:00:00Z',
     lastSeen: '2026-11-20T00:00:00Z',
+    ...fields,
   };
   return {
     [`slugs/${slug}.json`]: JSON.stringify(record),

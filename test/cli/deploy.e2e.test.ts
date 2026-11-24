@@ -43,7 +43,7 @@ describe('boidem deploy against the real API over the memory store', () => {
     const { code, stdout, stderr } = await cli(['deploy', dir, '--slug', 'blog', '--public', '--base-url', server.origin], laptop.env);
     expect(stderr).toBe('');
     expect(code).toBe(0);
-    expect(stdout).toBe(`slug: blog\nuploaded 10 of 10 files (${bytes(site('v1'))} bytes), 0 deduped\nhttps://p.snirsh.codes/blog/\n`);
+    expect(stdout).toBe(`slug: blog\nuploaded 10 of 10 files (${bytes(site('v1'))} bytes), 0 deduped\nhttps://boidem.snirsh.codes/blog/\n`);
     expect(server.puts().length - putsBefore).toBe(10);
     firstDeployId = server.pointer('blog')!.current;
     expect(await server.get('/blog/')).toStrictEqual({ status: 200, body: site('v1')['index.html'] });
@@ -70,7 +70,7 @@ describe('boidem deploy against the real API over the memory store', () => {
     const pointer = server.pointer('blog');
     const { code, stdout, outbound } = await cli(['deploy', dir, '--slug', 'blog', '--base-url', server.origin], laptop.env);
     expect(code).toBe(0);
-    expect(stdout).toBe('slug: blog\nunchanged\nhttps://p.snirsh.codes/blog/\n');
+    expect(stdout).toBe('slug: blog\nunchanged\nhttps://boidem.snirsh.codes/blog/\n');
     expect(server.puts().length).toBe(putsBefore);
     expect(outbound.map((o) => new URL(o.url).pathname)).toStrictEqual(['/_b/api/deploy']);
     expect(server.pointer('blog')).toStrictEqual(pointer);
@@ -134,6 +134,29 @@ describe('boidem deploy against the real API over the memory store', () => {
     expect(Object.keys(sites).sort()).toStrictEqual(slugs.map((s) => `${server.origin}/${s}`));
   });
 
+  it('--unlisted keeps a public site off the home page, and --listed puts it back', async () => {
+    const env = machine('laptop');
+    const dir = writeTree(tempDir('aside'), { 'index.html': '<title>Aside</title>' });
+    const first = await cli(['deploy', dir, '--slug', 'aside', '--public', '--unlisted', '--base-url', server.origin], env);
+    expect(first.code).toBe(0);
+    expect(proposeBodies(first.outbound)[0]).toMatchObject({ visibility: 'public', listed: false });
+    expect(server.pointer('aside')).toMatchObject({ visibility: 'public', listed: false });
+    expect(await server.get('/aside/')).toStrictEqual({ status: 200, body: '<title>Aside</title>' });
+    expect((await server.get('/')).body).not.toContain('/aside/');
+
+    writeTree(dir, { 'index.html': '<title>Aside, listed</title>' });
+    const second = await cli(['deploy', dir, '--slug', 'aside', '--listed', '--base-url', server.origin], env);
+    expect(second.code).toBe(0);
+    expect(server.pointer('aside')).toMatchObject({ visibility: 'public', listed: true });
+    expect((await server.get('/')).body).toContain('<a href="/aside/">Aside, listed</a>');
+  });
+
+  it('refuses --unlisted together with --listed', async () => {
+    const dir = writeTree(tempDir('both'), { 'index.html': 'x' });
+    const { code, stderr } = await cli(['deploy', dir, '--unlisted', '--listed', '--base-url', server.origin], machine('laptop'));
+    expect([code, stderr]).toStrictEqual([2, 'boidem: pass --unlisted or --listed, not both\n']);
+  });
+
   it('deploys private by default: the server keeps the site off the public route', async () => {
     const quiet = writeTree(tempDir('quiet'), { 'index.html': 'hidden' });
     const { code, outbound } = await cli(['deploy', quiet, '--slug', 'quiet', '--base-url', server.origin], machine('laptop'));
@@ -141,6 +164,7 @@ describe('boidem deploy against the real API over the memory store', () => {
     expect(proposeBodies(outbound)[0]!.visibility).toBeNull();
     expect(server.pointer('quiet')!.visibility).toBe('private');
     expect((await server.get('/quiet/')).status).toBe(404);
+    expect((await server.get('/')).body).not.toContain('/quiet/');
   });
 });
 

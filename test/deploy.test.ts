@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { deriveDeviceKey, mintToken, seal } from '../src/auth/token.js';
 import { type DeployDeps, deployDepsFromEnv, handleDeployRequest, MAX_BODY_BYTES } from '../src/deploy.js';
 import { handleSiteRequest } from '../src/serve/site.js';
@@ -122,7 +122,7 @@ describe('deploy API configuration', () => {
 describe('deploy API request guards', () => {
   it('refuses a request that carries an Origin header, including the sandbox null origin', async () => {
     const { deps, store } = setup();
-    for (const origin of ['null', 'https://p.snirsh.codes']) {
+    for (const origin of ['null', 'https://boidem.snirsh.codes']) {
       const res = await call(deps, PROPOSE, proposal('s', { 'index.html': INDEX }), { headers: { origin } });
       expect(res.status).toBe(403);
     }
@@ -282,7 +282,7 @@ describe('propose', () => {
     store.calls.length = 0;
     const again = await call(deps, PROPOSE, proposal('s', files));
     expect(again.status).toBe(200);
-    expect(again.json).toStrictEqual({ deployId: first.finalized.json.deployId, url: 'https://p.snirsh.codes/s/', unchanged: true });
+    expect(again.json).toStrictEqual({ deployId: first.finalized.json.deployId, url: 'https://boidem.snirsh.codes/s/', unchanged: true });
     expect(store.calls.filter((c) => !c.startsWith('get '))).toStrictEqual([]);
     expect(store.read('slugs/s.json')).toStrictEqual(before);
   });
@@ -319,9 +319,9 @@ describe('finalize', () => {
     const { deps, store } = setup();
     const { proposed, finalized } = await deploy(deps, 's', files, { visibility: 'public' });
     expect(finalized.status).toBe(200);
-    expect(finalized.json).toStrictEqual({ deployId: proposed.json.deployId, url: 'https://p.snirsh.codes/s/' });
+    expect(finalized.json).toStrictEqual({ deployId: proposed.json.deployId, url: 'https://boidem.snirsh.codes/s/' });
     expect(store.keys().filter((k) => k.startsWith('staging/'))).toStrictEqual([]);
-    const res = await handleSiteRequest(new Request('https://p.snirsh.codes/s/'), '/s/', createSiteStore(store));
+    const res = await handleSiteRequest(new Request('https://boidem.snirsh.codes/s/'), '/s/', createSiteStore(store));
     expect(res.status).toBe(200);
     expect(await res.text()).toBe(INDEX);
     expect(pick(res.headers, Object.keys(SITE_SECURITY))).toStrictEqual(SITE_SECURITY);
@@ -333,7 +333,7 @@ describe('finalize', () => {
     const { deps, store } = setup();
     expect((await deploy(deps, 's', files)).finalized.status).toBe(200);
     expect(slugRecord(store)?.visibility).toBe('private');
-    const res = await handleSiteRequest(new Request('https://p.snirsh.codes/s/'), '/s/', createSiteStore(store));
+    const res = await handleSiteRequest(new Request('https://boidem.snirsh.codes/s/'), '/s/', createSiteStore(store));
     expect(res.status).toBe(404);
   });
 
@@ -461,5 +461,33 @@ describe('finalize', () => {
     await store.putJson(DAY_KEY, JSON.stringify({ deploys: 200, bytesAdded: 0 }));
     expect((await finalizeWith(deps, ticket)).status).toBe(429);
     expect(store.read('slugs/s.json')).toBeUndefined();
+  });
+});
+
+describe('deploy API internal errors', () => {
+  const files = { 'index.html': INDEX };
+  async function logged(deps: DeployDeps, body: unknown): Promise<string[]> {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect((await call(deps, PROPOSE, body)).json).toStrictEqual({ error: 'internal error' });
+      return spy.mock.calls.map((args) => args.join(' '));
+    } finally {
+      spy.mockRestore();
+    }
+  }
+
+  it('logs the failing step, error name, and message of a plain Error', async () => {
+    const { deps } = setup();
+    const broken = { ...deps.store, get: async () => Promise.reject(new Error('R2 GET response has no body or Content-Length')) };
+    expect(await logged({ ...deps, store: broken }, proposal('s', files))).toStrictEqual([
+      'deploy api: authorize: Error: R2 GET response has no body or Content-Length',
+    ]);
+    const { deps: malformed } = setup({ [DAY_KEY]: '{"deploys":"many"}' });
+    expect(await logged(malformed, proposal('s', files))).toStrictEqual(['deploy api: propose: Error: malformed stats/2026-11-22.json']);
+  });
+
+  it('never logs a SyntaxError message, which can quote stored bytes', async () => {
+    const { deps } = setup({ 'slugs/s.json': '{"current": "sk-secret-value' });
+    expect(await logged(deps, proposal('s', files))).toStrictEqual(['deploy api: propose: SyntaxError']);
   });
 });
