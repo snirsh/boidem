@@ -11,7 +11,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
-    "@types/node": "^22.20.5",
+    "@types/node": "^26.6.10",
     "@vercel/routing-utils": "6.6.1",
     "typescript": "^7.0.2",
     "vitest": "^5.1.1"
