@@ -5,7 +5,11 @@ import { DEVICE_ID, deriveDeviceKey, parseMasterKey } from '../auth/token.js';
 import { configDir, encodeDeviceKey, writePrivateFile } from './config.js';
 import { CliError, type Io } from './io.js';
 
-export async function keygen(io: Io, deviceId: string, { name, force }: { name: string | undefined; force: boolean }): Promise<void> {
+export async function keygen(
+  io: Io,
+  deviceId: string,
+  { name, force }: { name: string | undefined; force: boolean },
+): Promise<void> {
   if (!DEVICE_ID.test(deviceId)) throw new CliError(`device id ${JSON.stringify(deviceId)} must match ${DEVICE_ID}`, 2);
   const path = join(configDir(io.env), 'device.json');
   if (!force && existsSync(path)) throw new CliError(`${path} already exists; pass --force to replace it`);

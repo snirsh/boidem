@@ -47,7 +47,9 @@ export async function loadDevice(env: Io['env']): Promise<Device> {
     handle = await fs.open(path, 'r');
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-    throw new CliError('no device credentials: run `boidem device keygen <deviceId>` or set BOIDEM_DEVICE_ID and BOIDEM_DEVICE_KEY');
+    throw new CliError(
+      'no device credentials: run `boidem device keygen <deviceId>` or set BOIDEM_DEVICE_ID and BOIDEM_DEVICE_KEY',
+    );
   }
   try {
     if (((await handle.stat()).mode & 0o077) !== 0) {
@@ -81,7 +83,11 @@ function parseDevice(deviceId: string, encodedKey: string, source: string): Devi
 
 export const encodeDeviceKey = (key: Buffer): string => key.toString('base64url');
 
-export async function writePrivateFile(path: string, contents: string, { overwrite }: { overwrite: boolean }): Promise<void> {
+export async function writePrivateFile(
+  path: string,
+  contents: string,
+  { overwrite }: { overwrite: boolean },
+): Promise<void> {
   const dir = join(path, '..');
   await fs.mkdir(dir, { recursive: true, mode: 0o700 });
   await fs.chmod(dir, 0o700);
@@ -91,7 +97,8 @@ export async function writePrivateFile(path: string, contents: string, { overwri
     if (overwrite) return await fs.rename(temp, path);
     await fs.link(temp, path);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'EEXIST') throw new CliError(`${path} already exists; pass --force to replace it`);
+    if ((err as NodeJS.ErrnoException).code === 'EEXIST')
+      throw new CliError(`${path} already exists; pass --force to replace it`);
     throw err;
   } finally {
     await fs.rm(temp, { force: true });
@@ -131,7 +138,8 @@ export async function rememberDeploy(env: Io['env'], key: string, deployId: stri
       if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
       const held = await fs.stat(lock).catch(() => null);
       if (held && Date.now() - held.mtimeMs > LOCK_STALE_MS) await fs.rm(lock, { force: true });
-      else if (attempt >= LOCK_ATTEMPTS) throw new CliError(`${lock} is held by another boidem; remove it if no deploy is running`);
+      else if (attempt >= LOCK_ATTEMPTS)
+        throw new CliError(`${lock} is held by another boidem; remove it if no deploy is running`);
       else await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }

@@ -1,14 +1,32 @@
 import { createHash, type Hash } from 'node:crypto';
 import { promises as stream, type Readable } from 'node:stream';
 import { createGunzip } from 'node:zlib';
-import { contentType, type EntryKind, MAX_SITE_BYTES, normalizePath, pathClaims, Rejection, requireIndexHtml } from './rules.js';
+import {
+  contentType,
+  type EntryKind,
+  MAX_SITE_BYTES,
+  normalizePath,
+  pathClaims,
+  Rejection,
+  requireIndexHtml,
+} from './rules.js';
 
 export type RejectionCode =
-  | 'bad-digest-claim' | 'digest-mismatch'
-  | 'not-gzip' | 'gzip-corrupt' | 'trailing-data' | 'truncated'
-  | 'compressed-too-large' | 'uncompressed-too-large'
-  | 'bad-header' | 'bad-header-checksum' | 'unsupported-entry-type'
-  | 'bad-path' | 'duplicate-path' | 'path-collision' | 'missing-index-html';
+  | 'bad-digest-claim'
+  | 'digest-mismatch'
+  | 'not-gzip'
+  | 'gzip-corrupt'
+  | 'trailing-data'
+  | 'truncated'
+  | 'compressed-too-large'
+  | 'uncompressed-too-large'
+  | 'bad-header'
+  | 'bad-header-checksum'
+  | 'unsupported-entry-type'
+  | 'bad-path'
+  | 'duplicate-path'
+  | 'path-collision'
+  | 'missing-index-html';
 export type ValidatedFile = { path: string; size: number; sha256: string; contentType: string };
 export type ValidationResult =
   | { ok: true; files: ValidatedFile[] }
@@ -27,7 +45,11 @@ type State =
 const BLOCK = 512;
 const EOF_MARKER = 2 * BLOCK;
 const GZIP_MAGIC = [0x1f, 0x8b];
-const ENTRY_KINDS = new Map<number, EntryKind>([[0x30, 'file'], [0x00, 'file'], [0x35, 'dir']]);
+const ENTRY_KINDS = new Map<number, EntryKind>([
+  [0x30, 'file'],
+  [0x00, 'file'],
+  [0x35, 'dir'],
+]);
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
 function reject(reason: RejectionCode, detail: string, entry?: string): never {

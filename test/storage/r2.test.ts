@@ -1,13 +1,23 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { r2Store, StoreError, storeFromEnv } from '../../src/storage/r2.js';
 
-const config = { accountId: 'acct0123', accessKeyId: 'AKIDEXAMPLE', secretAccessKey: 'not-a-real-secret', bucket: 'boidem' };
+const config = {
+  accountId: 'acct0123',
+  accessKeyId: 'AKIDEXAMPLE',
+  secretAccessKey: 'not-a-real-secret',
+  bucket: 'boidem',
+};
 
 function fakeFetch(respond: () => Response) {
   const calls: { url: string; method: string; headers: Headers; body: unknown }[] = [];
   const responses: Response[] = [];
   const impl: typeof fetch = async (input, init) => {
-    calls.push({ url: String(input), method: init?.method ?? 'GET', headers: new Headers(init?.headers), body: init?.body });
+    calls.push({
+      url: String(input),
+      method: init?.method ?? 'GET',
+      headers: new Headers(init?.headers),
+      body: init?.body,
+    });
     const res = respond();
     responses.push(res);
     return res;
@@ -58,7 +68,9 @@ describe('r2Store', () => {
       },
     });
     const fetch = fakeFetch(() => new Response(body, { status: 500 }));
-    const error: unknown = await r2Store(config, fetch.impl).get('slugs/s.json').catch((err: unknown) => err);
+    const error: unknown = await r2Store(config, fetch.impl)
+      .get('slugs/s.json')
+      .catch((err: unknown) => err);
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain('500');
     expect((error as Error).message).not.toContain('internal detail');
@@ -71,7 +83,8 @@ describe('r2Store content encoding', () => {
   const r2Edge: typeof fetch = async (_input, init) => {
     const body = '{"laptop":{"revoked":false}}';
     const headers = new Headers({ 'content-type': 'application/json', etag: '"e1"' });
-    if (new Headers(init?.headers).get('accept-encoding') === 'identity') headers.set('content-length', String(body.length));
+    if (new Headers(init?.headers).get('accept-encoding') === 'identity')
+      headers.set('content-length', String(body.length));
     return new Response(init?.method === 'HEAD' ? null : body, { headers });
   };
 
@@ -98,8 +111,10 @@ describe('r2Store content encoding', () => {
 });
 
 describe('r2Store writes', () => {
-  const at = (status: number, headers: Record<string, string> = {}, body: string | null = null) => () =>
-    new Response(body, { status, headers });
+  const at =
+    (status: number, headers: Record<string, string> = {}, body: string | null = null) =>
+    () =>
+      new Response(body, { status, headers });
 
   it('heads an object for its size and etag, and returns null for a 404', async () => {
     const present = fakeFetch(at(200, { 'content-length': '42', etag: '"abc"' }));
@@ -117,8 +132,12 @@ describe('r2Store writes', () => {
     expect(swap?.method).toBe('PUT');
     expect(swap?.body).toBe('{"a":1}');
     expect(swap?.headers.get('if-match')).toBe('"v1"');
-    expect(swap?.headers.get('x-amz-content-sha256')).toBe('015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862');
-    expect(swap?.headers.get('authorization')).toContain('SignedHeaders=content-type;host;if-match;x-amz-content-sha256;x-amz-date,');
+    expect(swap?.headers.get('x-amz-content-sha256')).toBe(
+      '015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862',
+    );
+    expect(swap?.headers.get('authorization')).toContain(
+      'SignedHeaders=content-type;host;if-match;x-amz-content-sha256;x-amz-date,',
+    );
     expect(create?.headers.get('if-none-match')).toBe('*');
   });
 
@@ -147,7 +166,11 @@ describe('r2Store writes', () => {
       '<ListBucketResult><IsTruncated>false</IsTruncated><Contents><Key>slugs/d.json</Key></Contents></ListBucketResult>',
     ];
     const fetch = fakeFetch(() => new Response(pages.shift() ?? ''));
-    expect(await r2Store(config, fetch.impl).list('slugs/')).toStrictEqual(['slugs/a.json', 'slugs/b&c.json', 'slugs/d.json']);
+    expect(await r2Store(config, fetch.impl).list('slugs/')).toStrictEqual([
+      'slugs/a.json',
+      'slugs/b&c.json',
+      'slugs/d.json',
+    ]);
     const [first, second] = fetch.calls.map((c) => new URL(c.url));
     expect(first?.pathname).toBe('/boidem');
     expect(Object.fromEntries(first?.searchParams ?? [])).toStrictEqual({ 'list-type': '2', prefix: 'slugs/' });
@@ -158,13 +181,18 @@ describe('r2Store writes', () => {
 
   it('fails a list on an error status or an error inside a 200 body', async () => {
     await expect(r2Store(config, fakeFetch(at(403, {}, '<Error/>')).impl).list('slugs/')).rejects.toThrow(StoreError);
-    await expect(r2Store(config, fakeFetch(at(200, {}, '<Error><Code>x</Code></Error>')).impl).list('slugs/')).rejects.toThrow(StoreError);
+    await expect(
+      r2Store(config, fakeFetch(at(200, {}, '<Error><Code>x</Code></Error>')).impl).list('slugs/'),
+    ).rejects.toThrow(StoreError);
   });
 
   it('presigns a path-style PUT on a custom endpoint, binding length and type', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-22T10:15:00Z'));
-    const store = r2Store({ ...config, endpoint: 'http://127.0.0.1:9000/', region: 'us-east-1' }, fakeFetch(at(500)).impl);
+    const store = r2Store(
+      { ...config, endpoint: 'http://127.0.0.1:9000/', region: 'us-east-1' },
+      fakeFetch(at(500)).impl,
+    );
     const url = new URL(store.presignPut('staging/d/h', { contentLength: 5, contentType: 'text/css; charset=utf-8' }));
     expect(url.origin + url.pathname).toBe('http://127.0.0.1:9000/boidem/staging/d/h');
     expect(url.searchParams.get('X-Amz-Credential')).toBe('AKIDEXAMPLE/20261122/us-east-1/s3/aws4_request');

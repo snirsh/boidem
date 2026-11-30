@@ -40,10 +40,15 @@ describe('boidem deploy against the real API over the memory store', () => {
   it('first deploy uploads every blob, then the serve handler serves the site', async () => {
     writeTree(dir, site('v1'));
     const putsBefore = server.puts().length;
-    const { code, stdout, stderr } = await cli(['deploy', dir, '--slug', 'blog', '--public', '--base-url', server.origin], laptop.env);
+    const { code, stdout, stderr } = await cli(
+      ['deploy', dir, '--slug', 'blog', '--public', '--base-url', server.origin],
+      laptop.env,
+    );
     expect(stderr).toBe('');
     expect(code).toBe(0);
-    expect(stdout).toBe(`slug: blog\nuploaded 10 of 10 files (${bytes(site('v1'))} bytes), 0 deduped\nhttps://boidem.snirsh.codes/blog/\n`);
+    expect(stdout).toBe(
+      `slug: blog\nuploaded 10 of 10 files (${bytes(site('v1'))} bytes), 0 deduped\nhttps://boidem.snirsh.codes/blog/\n`,
+    );
     expect(server.puts().length - putsBefore).toBe(10);
     firstDeployId = server.pointer('blog')!.current;
     expect(await server.get('/blog/')).toStrictEqual({ status: 200, body: site('v1')['index.html'] });
@@ -55,9 +60,14 @@ describe('boidem deploy against the real API over the memory store', () => {
   it('a redeploy with 3 changed files uploads exactly 3 and sends the last deployId as replace', async () => {
     writeTree(dir, site('v2', 3));
     const putsBefore = server.puts().length;
-    const { code, stdout, outbound } = await cli(['deploy', dir, '--slug', 'blog', '--base-url', server.origin], laptop.env);
+    const { code, stdout, outbound } = await cli(
+      ['deploy', dir, '--slug', 'blog', '--base-url', server.origin],
+      laptop.env,
+    );
     expect(code).toBe(0);
-    const changedBytes = Object.values(site('v2', 3)).slice(0, 3).reduce((n, s) => n + Buffer.byteLength(s), 0);
+    const changedBytes = Object.values(site('v2', 3))
+      .slice(0, 3)
+      .reduce((n, s) => n + Buffer.byteLength(s), 0);
     expect(stdout).toContain(`uploaded 3 of 10 files (${changedBytes} bytes), 7 deduped\n`);
     expect(server.puts().length - putsBefore).toBe(3);
     expect(proposeBodies(outbound)[0]!.replace).toBe(firstDeployId);
@@ -68,7 +78,10 @@ describe('boidem deploy against the real API over the memory store', () => {
   it('an identical redeploy uploads nothing and reports unchanged', async () => {
     const putsBefore = server.puts().length;
     const pointer = server.pointer('blog');
-    const { code, stdout, outbound } = await cli(['deploy', dir, '--slug', 'blog', '--base-url', server.origin], laptop.env);
+    const { code, stdout, outbound } = await cli(
+      ['deploy', dir, '--slug', 'blog', '--base-url', server.origin],
+      laptop.env,
+    );
     expect(code).toBe(0);
     expect(stdout).toBe('slug: blog\nunchanged\nhttps://boidem.snirsh.codes/blog/\n');
     expect(server.puts().length).toBe(putsBefore);
@@ -81,7 +94,10 @@ describe('boidem deploy against the real API over the memory store', () => {
     const other = writeTree(tempDir('other'), { 'index.html': 'someone else' });
     const pointer = server.pointer('blog')!;
     const putsBefore = server.puts().length;
-    const { code, stdout, stderr } = await cli(['deploy', other, '--slug', 'blog', '--base-url', server.origin], desktop);
+    const { code, stdout, stderr } = await cli(
+      ['deploy', other, '--slug', 'blog', '--base-url', server.origin],
+      desktop,
+    );
     expect(code).toBe(1);
     expect(stdout).toBe('slug: blog\n');
     expect(stderr).toBe(
@@ -96,12 +112,18 @@ describe('boidem deploy against the real API over the memory store', () => {
   it('--replace with the current deployId, then --force, replace the site', async () => {
     const desktop = machine('desktop');
     const other = writeTree(tempDir('other'), { 'index.html': 'replaced' });
-    const replaced = await cli(['deploy', other, '--slug', 'blog', '--replace', server.pointer('blog')!.current, '--base-url', server.origin], desktop);
+    const replaced = await cli(
+      ['deploy', other, '--slug', 'blog', '--replace', server.pointer('blog')!.current, '--base-url', server.origin],
+      desktop,
+    );
     expect(replaced.code).toBe(0);
     expect(await server.get('/blog/')).toStrictEqual({ status: 200, body: 'replaced' });
 
     writeTree(other, { 'index.html': 'forced' });
-    const forced = await cli(['deploy', other, '--slug', 'blog', '--force', '--base-url', server.origin], machine('desktop'));
+    const forced = await cli(
+      ['deploy', other, '--slug', 'blog', '--force', '--base-url', server.origin],
+      machine('desktop'),
+    );
     expect(forced.code).toBe(0);
     expect(proposeBodies(forced.outbound)[0]!.replace).toBe('force');
     expect(await server.get('/blog/')).toStrictEqual({ status: 200, body: 'forced' });
@@ -109,7 +131,10 @@ describe('boidem deploy against the real API over the memory store', () => {
 
   it('a single .html file deploys as kind html and is served as index.html', async () => {
     const file = join(writeTree(tempDir('one'), { 'Hello World.html': '<p>one file</p>' }), 'Hello World.html');
-    const { code, stdout, outbound } = await cli(['deploy', file, '--public', '--base-url', server.origin], machine('laptop'));
+    const { code, stdout, outbound } = await cli(
+      ['deploy', file, '--public', '--base-url', server.origin],
+      machine('laptop'),
+    );
     expect(code).toBe(0);
     expect(stdout).toMatch(/^slug: hello-world\nuploaded 1 of 1 files \(15 bytes\), 0 deduped\n/);
     expect(proposeBodies(outbound)[0]).toMatchObject({ kind: 'html', visibility: 'public' });
@@ -118,7 +143,10 @@ describe('boidem deploy against the real API over the memory store', () => {
 
   it('counts files, so a duplicate file is reported as deduped', async () => {
     const twins = writeTree(tempDir('twins'), { 'index.html': 'same bytes', 'copy.html': 'same bytes' });
-    const { code, stdout } = await cli(['deploy', twins, '--slug', 'twins', '--base-url', server.origin], machine('laptop'));
+    const { code, stdout } = await cli(
+      ['deploy', twins, '--slug', 'twins', '--base-url', server.origin],
+      machine('laptop'),
+    );
     expect(code).toBe(0);
     expect(stdout).toContain('uploaded 1 of 2 files (10 bytes), 1 deduped\n');
   });
@@ -127,7 +155,12 @@ describe('boidem deploy against the real API over the memory store', () => {
     const env = machine('laptop');
     const slugs = Array.from({ length: 6 }, (_, i) => `par-${i}`);
     const results = await Promise.all(
-      slugs.map((slug) => cli(['deploy', writeTree(tempDir(slug), { 'index.html': slug }), '--slug', slug, '--base-url', server.origin], env)),
+      slugs.map((slug) =>
+        cli(
+          ['deploy', writeTree(tempDir(slug), { 'index.html': slug }), '--slug', slug, '--base-url', server.origin],
+          env,
+        ),
+      ),
     );
     expect(results.map((r) => r.code)).toStrictEqual(slugs.map(() => 0));
     const sites = JSON.parse(readFileSync(join(env.XDG_CONFIG_HOME!, 'boidem/sites.json'), 'utf8'));
@@ -137,7 +170,10 @@ describe('boidem deploy against the real API over the memory store', () => {
   it('--unlisted keeps a public site off the home page, and --listed puts it back', async () => {
     const env = machine('laptop');
     const dir = writeTree(tempDir('aside'), { 'index.html': '<title>Aside</title>' });
-    const first = await cli(['deploy', dir, '--slug', 'aside', '--public', '--unlisted', '--base-url', server.origin], env);
+    const first = await cli(
+      ['deploy', dir, '--slug', 'aside', '--public', '--unlisted', '--base-url', server.origin],
+      env,
+    );
     expect(first.code).toBe(0);
     expect(proposeBodies(first.outbound)[0]).toMatchObject({ visibility: 'public', listed: false });
     expect(server.pointer('aside')).toMatchObject({ visibility: 'public', listed: false });
@@ -153,13 +189,19 @@ describe('boidem deploy against the real API over the memory store', () => {
 
   it('refuses --unlisted together with --listed', async () => {
     const dir = writeTree(tempDir('both'), { 'index.html': 'x' });
-    const { code, stderr } = await cli(['deploy', dir, '--unlisted', '--listed', '--base-url', server.origin], machine('laptop'));
+    const { code, stderr } = await cli(
+      ['deploy', dir, '--unlisted', '--listed', '--base-url', server.origin],
+      machine('laptop'),
+    );
     expect([code, stderr]).toStrictEqual([2, 'boidem: pass --unlisted or --listed, not both\n']);
   });
 
   it('deploys private by default: the server keeps the site off the public route', async () => {
     const quiet = writeTree(tempDir('quiet'), { 'index.html': 'hidden' });
-    const { code, outbound } = await cli(['deploy', quiet, '--slug', 'quiet', '--base-url', server.origin], machine('laptop'));
+    const { code, outbound } = await cli(
+      ['deploy', quiet, '--slug', 'quiet', '--base-url', server.origin],
+      machine('laptop'),
+    );
     expect(code).toBe(0);
     expect(proposeBodies(outbound)[0]!.visibility).toBeNull();
     expect(server.pointer('quiet')!.visibility).toBe('private');
@@ -177,11 +219,16 @@ describe('auth hygiene', () => {
     const seenBefore = server.seen.length;
     const runs = [
       await cli(['deploy', dir, '--slug', 'hygiene', '--base-url', server.origin], env),
-      await cli(['deploy', writeTree(dir, { 'a/b.txt': 'changed' }), '--slug', 'hygiene', '--base-url', server.origin], env),
+      await cli(
+        ['deploy', writeTree(dir, { 'a/b.txt': 'changed' }), '--slug', 'hygiene', '--base-url', server.origin],
+        env,
+      ),
     ];
     for (const r of runs) expect(r.code).toBe(0);
     const outbound = runs.flatMap((r) => r.outbound);
-    const tokens = outbound.flatMap((o) => (o.headers.authorization ? [o.headers.authorization.replace(/^Bearer /, '')] : []));
+    const tokens = outbound.flatMap((o) =>
+      o.headers.authorization ? [o.headers.authorization.replace(/^Bearer /, '')] : [],
+    );
     expect(tokens).toHaveLength(4);
     expect(new Set(tokens).size).toBe(4);
     for (const token of tokens) {
@@ -189,7 +236,13 @@ describe('auth hygiene', () => {
       expect(payload).toMatchObject({ deviceId: 'laptop', slug: 'hygiene', action: 'deploy' });
       expect(payload.exp - payload.iat).toBe(600);
     }
-    const secrets = [key.toString('base64url'), key.toString('base64'), key.toString('hex'), server.masterKey.toString('base64'), ...tokens];
+    const secrets = [
+      key.toString('base64url'),
+      key.toString('base64'),
+      key.toString('hex'),
+      server.masterKey.toString('base64'),
+      ...tokens,
+    ];
     const serverSeen = server.seen.slice(seenBefore);
     const surfaces = {
       output: runs.map((r) => r.stdout + r.stderr).join('\n'),
@@ -197,12 +250,17 @@ describe('auth hygiene', () => {
       bodies: [...outbound.map((o) => o.body), ...serverSeen.map((s) => s.body)].join('\n'),
       siteFiles: JSON.stringify(readTree(dir)),
       configFiles: JSON.stringify(readTree(env.XDG_CONFIG_HOME)),
-      storedObjects: server.store.keys().map((k) => `${k}\n${Buffer.from(server.store.read(k)!).toString('latin1')}`).join('\n'),
+      storedObjects: server.store
+        .keys()
+        .map((k) => `${k}\n${Buffer.from(server.store.read(k)!).toString('latin1')}`)
+        .join('\n'),
     };
     for (const [surface, text] of Object.entries(surfaces)) {
       for (const secret of secrets) expect(text.includes(secret), `${surface} contains a secret`).toBe(false);
     }
-    expect(outbound.filter((o) => o.headers.authorization).every((o) => new URL(o.url).origin === server.origin)).toBe(true);
+    expect(outbound.filter((o) => o.headers.authorization).every((o) => new URL(o.url).origin === server.origin)).toBe(
+      true,
+    );
     expect(outbound.filter((o) => o.url.includes('/_presigned')).some((o) => o.headers.authorization)).toBe(false);
     expect(Object.keys(readTree(dir))).toStrictEqual(Object.keys(before));
   });
@@ -232,7 +290,11 @@ describe('auth hygiene', () => {
     const failing: typeof fetch = async (input, init) =>
       String(input).includes('/_presigned') ? new Response('nope', { status: 403 }) : fetch(input, init);
     const dir = writeTree(tempDir('fail'), { 'index.html': `fail ${Math.random()}` });
-    const { code, stdout, stderr, outbound } = await cli(['deploy', dir, '--slug', 'failing', '--base-url', server.origin], machine('laptop'), { fetchImpl: failing });
+    const { code, stdout, stderr, outbound } = await cli(
+      ['deploy', dir, '--slug', 'failing', '--base-url', server.origin],
+      machine('laptop'),
+      { fetchImpl: failing },
+    );
     expect(code).toBe(1);
     expect(stderr).toMatch(/^boidem: uploading a \d+-byte file failed with status 403\n$/);
     const presigned = outbound.find((o) => o.url.includes('/_presigned'))!.url;
@@ -247,7 +309,11 @@ describe('auth hygiene', () => {
       return fetch(input, init);
     };
     const dir = writeTree(tempDir('flaky'), { 'index.html': `flaky ${Math.random()}` });
-    const { code, outbound } = await cli(['deploy', dir, '--slug', 'flaky', '--base-url', server.origin], machine('laptop'), { fetchImpl: flaky });
+    const { code, outbound } = await cli(
+      ['deploy', dir, '--slug', 'flaky', '--base-url', server.origin],
+      machine('laptop'),
+      { fetchImpl: flaky },
+    );
     expect(code).toBe(0);
     expect(outbound.filter((o) => o.url.includes('/_presigned'))).toHaveLength(2);
   });

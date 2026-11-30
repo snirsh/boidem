@@ -46,7 +46,11 @@ function canonicalHeaders(url: URL, headers: Record<string, string>): Map<string
 }
 
 // Returns the hex signature and the SignedHeaders list for a request whose query already holds every signed param.
-function signature(input: Credentials & { method: string; payloadHash: string }, url: URL, headers: Map<string, string>) {
+function signature(
+  input: Credentials & { method: string; payloadHash: string },
+  url: URL,
+  headers: Map<string, string>,
+) {
   const names = [...headers.keys()].sort(byCodeUnit);
   const signedHeaders = names.join(';');
   const query = [...url.searchParams]

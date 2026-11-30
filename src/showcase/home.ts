@@ -19,7 +19,12 @@ export function homeHandler(store: ObjectStore | null, options: { now?: () => nu
       return appPage(405, 'none', { ...TEXT_HTML, allow: 'GET, HEAD' }, OWN_PAGES[405]);
     }
     if (pathname === '/favicon.svg') {
-      return homeResponse(200, 'home', { 'content-type': 'image/svg+xml' }, request.method === 'HEAD' ? null : FAVICON_SVG);
+      return homeResponse(
+        200,
+        'home',
+        { 'content-type': 'image/svg+xml' },
+        request.method === 'HEAD' ? null : FAVICON_SVG,
+      );
     }
     const showcase = reader && (await reader.read());
     const html = homePage(showcase ? { kind: 'sites', sites: showcase.sites } : { kind: 'unavailable' });

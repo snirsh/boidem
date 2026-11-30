@@ -171,11 +171,14 @@ describe('path traversal', () => {
     expect(blobKeys(keys)).toStrictEqual([]);
   });
 
-  it.each(['/s/a\u0001b', '/s/a\u0000b', '/s/a\u007fb'])('the raw target %j with a control character is not found', async (path) => {
-    const { request, keys } = serve();
-    expect((await request(path)).status).toBe(404);
-    expect(blobKeys(keys)).toStrictEqual([]);
-  });
+  it.each(['/s/a\u0001b', '/s/a\u0000b', '/s/a\u007fb'])(
+    'the raw target %j with a control character is not found',
+    async (path) => {
+      const { request, keys } = serve();
+      expect((await request(path)).status).toBe(404);
+      expect(blobKeys(keys)).toStrictEqual([]);
+    },
+  );
 
   it('applies the rule to the path only, not the query', async () => {
     expect(await (await serve().request('/s/style.css?next=../x%2f')).text()).toBe(CSS);
@@ -234,14 +237,17 @@ describe('slugs', () => {
 describe('conditional requests and HEAD', () => {
   const tag = `"${sha256(INDEX)}"`;
 
-  it.each([tag, `W/${tag}`, `"stale", ${tag}`, '*'])('If-None-Match %s gives 304 without reading the blob', async (value) => {
-    const { request, keys } = serve();
-    const res = await request('/s/', { headers: { 'if-none-match': value } });
-    expect(res.status).toBe(304);
-    expect(res.body).toBeNull();
-    expect(pick(res.headers, ['etag', 'cache-control'])).toStrictEqual({ etag: tag, 'cache-control': PUBLIC_CACHE });
-    expect(blobKeys(keys)).toStrictEqual([]);
-  });
+  it.each([tag, `W/${tag}`, `"stale", ${tag}`, '*'])(
+    'If-None-Match %s gives 304 without reading the blob',
+    async (value) => {
+      const { request, keys } = serve();
+      const res = await request('/s/', { headers: { 'if-none-match': value } });
+      expect(res.status).toBe(304);
+      expect(res.body).toBeNull();
+      expect(pick(res.headers, ['etag', 'cache-control'])).toStrictEqual({ etag: tag, 'cache-control': PUBLIC_CACHE });
+      expect(blobKeys(keys)).toStrictEqual([]);
+    },
+  );
 
   it('serves the file when If-None-Match names another version', async () => {
     const res = await serve().request('/s/', { headers: { 'if-none-match': '"stale"' } });
@@ -265,7 +271,10 @@ describe('methods', () => {
     const { request, keys } = serve();
     const res = await request('/s/', { method });
     expect(res.status).toBe(405);
-    expect(pick(res.headers, ['allow', 'cache-control'])).toStrictEqual({ allow: 'GET, HEAD', 'cache-control': 'no-store' });
+    expect(pick(res.headers, ['allow', 'cache-control'])).toStrictEqual({
+      allow: 'GET, HEAD',
+      'cache-control': 'no-store',
+    });
     expect(keys).toStrictEqual([]);
   });
 });

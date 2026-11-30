@@ -24,7 +24,12 @@ type Reply = { status: number; json: Json; headers: Headers };
 
 const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
 const entries = (files: Files) =>
-  Object.entries(files).map(([path, body]) => ({ path, type: 'file', size: Buffer.byteLength(body), sha256: sha256(body) }));
+  Object.entries(files).map(([path, body]) => ({
+    path,
+    type: 'file',
+    size: Buffer.byteLength(body),
+    sha256: sha256(body),
+  }));
 
 function setup(seed: Record<string, string> = {}, devices: unknown = DEVICES) {
   const store = memoryStore(devices === null ? seed : { 'devices.json': JSON.stringify(devices), ...seed });
@@ -41,11 +46,19 @@ async function call(
   deps: DeployDeps | null,
   path: string,
   body: unknown,
-  { auth = token({ slug: (body as Json)?.slug }), headers = {}, method = 'POST' }: { auth?: string | null; headers?: Record<string, string>; method?: string } = {},
+  {
+    auth = token({ slug: (body as Json)?.slug }),
+    headers = {},
+    method = 'POST',
+  }: { auth?: string | null; headers?: Record<string, string>; method?: string } = {},
 ): Promise<Reply> {
   const init: RequestInit = {
     method,
-    headers: { 'content-type': 'application/json', ...(auth === null ? {} : { authorization: `Bearer ${auth}` }), ...headers },
+    headers: {
+      'content-type': 'application/json',
+      ...(auth === null ? {} : { authorization: `Bearer ${auth}` }),
+      ...headers,
+    },
   };
   if (method !== 'GET' && method !== 'HEAD') init.body = typeof body === 'string' ? body : JSON.stringify(body);
   const res = await handleDeployRequest(new Request('https://ignored.example/', init), path, deps);
@@ -60,7 +73,12 @@ const proposal = (slug: string, files: Files, extra: Json = {}) => ({
   ...extra,
 });
 
-function uploadAll(store: MemoryStore, files: Files, upload: Json[], tamper: (bytes: Uint8Array) => Uint8Array = (b) => b) {
+function uploadAll(
+  store: MemoryStore,
+  files: Files,
+  upload: Json[],
+  tamper: (bytes: Uint8Array) => Uint8Array = (b) => b,
+) {
   const byHash = new Map(Object.values(files).map((body) => [sha256(body), new TextEncoder().encode(body)]));
   for (const u of upload) {
     const bytes = tamper(byHash.get(u.sha256)!);
@@ -74,7 +92,12 @@ async function deploy(deps: TestDeps, slug: string, files: Files, extra: Json = 
   const proposed = await call(deps, PROPOSE, proposal(slug, files, extra));
   expect(proposed.status).toBe(200);
   uploadAll(deps.store, files, proposed.json.upload ?? []);
-  const finalized = await call(deps, FINALIZE, { slug, kind: 'site', files: entries(files), ticket: proposed.json.ticket });
+  const finalized = await call(deps, FINALIZE, {
+    slug,
+    kind: 'site',
+    files: entries(files),
+    ticket: proposed.json.ticket,
+  });
   return { proposed, finalized };
 }
 
@@ -139,7 +162,9 @@ describe('deploy API request guards', () => {
 
   it('requires a JSON content type', async () => {
     const { deps } = setup();
-    const res = await call(deps, PROPOSE, proposal('s', { 'index.html': INDEX }), { headers: { 'content-type': 'text/plain' } });
+    const res = await call(deps, PROPOSE, proposal('s', { 'index.html': INDEX }), {
+      headers: { 'content-type': 'text/plain' },
+    });
     expect(res.status).toBe(415);
   });
 
@@ -179,7 +204,19 @@ describe('deploy API device tokens', () => {
     ['no token', () => null],
     ['an expired token', () => token({ now: NOW - 301_000 })],
     ['a token for another slug', () => token({ slug: 'other' })],
-    ['a token for another action', () => seal(deriveDeviceKey(master, 'laptop'), { v: 1, deviceId: 'laptop', slug: 's', action: 'publish', iat: NOW / 1000, exp: NOW / 1000 + 60, nonce: 'n'.repeat(22) })],
+    [
+      'a token for another action',
+      () =>
+        seal(deriveDeviceKey(master, 'laptop'), {
+          v: 1,
+          deviceId: 'laptop',
+          slug: 's',
+          action: 'publish',
+          iat: NOW / 1000,
+          exp: NOW / 1000 + 60,
+          nonce: 'n'.repeat(22),
+        }),
+    ],
     ['a tampered payload', () => tamper(token({ slug: 'other' }), (p) => ({ ...p, slug: 's' }))],
     ['a tampered signature', () => flipLast(token())],
     ['a token signed with another server key', () => token({ key: deriveDeviceKey(otherMaster, 'laptop') })],
@@ -205,7 +242,12 @@ describe('deploy API device tokens', () => {
 
   it('refuses tokens for finalize the same way', async () => {
     const { deps } = setup();
-    const res = await call(deps, FINALIZE, { slug: 's', kind: 'site', files: body.files, ticket: 'x' }, { auth: token({ deviceId: 'old' }) });
+    const res = await call(
+      deps,
+      FINALIZE,
+      { slug: 's', kind: 'site', files: body.files, ticket: 'x' },
+      { auth: token({ deviceId: 'old' }) },
+    );
     expect(res.status).toBe(401);
   });
 });
@@ -282,7 +324,11 @@ describe('propose', () => {
     store.calls.length = 0;
     const again = await call(deps, PROPOSE, proposal('s', files));
     expect(again.status).toBe(200);
-    expect(again.json).toStrictEqual({ deployId: first.finalized.json.deployId, url: 'https://boidem.snirsh.codes/s/', unchanged: true });
+    expect(again.json).toStrictEqual({
+      deployId: first.finalized.json.deployId,
+      url: 'https://boidem.snirsh.codes/s/',
+      unchanged: true,
+    });
     expect(store.calls.filter((c) => !c.startsWith('get '))).toStrictEqual([]);
     expect(store.read('slugs/s.json')).toStrictEqual(before);
   });
@@ -358,7 +404,12 @@ describe('finalize', () => {
   it('can be retried after it succeeded', async () => {
     const { deps } = setup();
     const { proposed } = await deploy(deps, 's', files);
-    const retry = await call(deps, FINALIZE, { slug: 's', kind: 'site', files: entries(files), ticket: proposed.json.ticket });
+    const retry = await call(deps, FINALIZE, {
+      slug: 's',
+      kind: 'site',
+      files: entries(files),
+      ticket: proposed.json.ticket,
+    });
     expect(retry.status).toBe(200);
   });
 
@@ -450,7 +501,12 @@ describe('finalize', () => {
       expect(res.json.error).toBe('invalid ticket');
     }
     clock.now = NOW + 601_000;
-    const late = await call(deps, FINALIZE, { slug: 's', kind: 'site', files: entries(files), ticket }, { auth: token({ now: clock.now }) });
+    const late = await call(
+      deps,
+      FINALIZE,
+      { slug: 's', kind: 'site', files: entries(files), ticket },
+      { auth: token({ now: clock.now }) },
+    );
     expect(late.json.error).toBe('invalid ticket');
   });
 
@@ -478,12 +534,17 @@ describe('deploy API internal errors', () => {
 
   it('logs the failing step, error name, and message of a plain Error', async () => {
     const { deps } = setup();
-    const broken = { ...deps.store, get: async () => Promise.reject(new Error('R2 GET response has no body or Content-Length')) };
+    const broken = {
+      ...deps.store,
+      get: async () => Promise.reject(new Error('R2 GET response has no body or Content-Length')),
+    };
     expect(await logged({ ...deps, store: broken }, proposal('s', files))).toStrictEqual([
       'deploy api: authorize: Error: R2 GET response has no body or Content-Length',
     ]);
     const { deps: malformed } = setup({ [DAY_KEY]: '{"deploys":"many"}' });
-    expect(await logged(malformed, proposal('s', files))).toStrictEqual(['deploy api: propose: Error: malformed stats/2026-11-22.json']);
+    expect(await logged(malformed, proposal('s', files))).toStrictEqual([
+      'deploy api: propose: Error: malformed stats/2026-11-22.json',
+    ]);
   });
 
   it('never logs a SyntaxError message, which can quote stored bytes', async () => {

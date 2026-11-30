@@ -8,7 +8,10 @@ const handle = homeHandler(config && r2Store(config));
 export default async function home(req: IncomingMessage, res: ServerResponse): Promise<void> {
   try {
     const pathname = (req.url ?? '/').split('?', 1)[0] ?? '/';
-    const response = await handle(new Request('https://boidem.snirsh.codes/', { method: req.method ?? 'GET' }), pathname);
+    const response = await handle(
+      new Request('https://boidem.snirsh.codes/', { method: req.method ?? 'GET' }),
+      pathname,
+    );
     res.statusCode = response.status;
     for (const [name, value] of response.headers) res.appendHeader(name, value);
     res.end(Buffer.from(await response.arrayBuffer()));

@@ -69,7 +69,12 @@ describe('accepted archives', () => {
       ok: true,
       files: [
         { path: 'assets/x.css', size: 3, sha256: sha256('a{}'), contentType: 'text/css; charset=utf-8' },
-        { path: 'index.html', size: indexHtml.length, sha256: sha256(indexHtml), contentType: 'text/html; charset=utf-8' },
+        {
+          path: 'index.html',
+          size: indexHtml.length,
+          sha256: sha256(indexHtml),
+          contentType: 'text/html; charset=utf-8',
+        },
       ],
     });
   });
@@ -121,12 +126,26 @@ describe('rejected archives', () => {
     ['case collision', site({ name: 'A.html', body: 'a' }, { name: 'a.html', body: 'b' }), 'path-collision', 'a.html'],
     ['file then dir', site({ name: 'a', body: 'x' }, { name: 'a/b', body: 'y' }), 'path-collision', 'a/b'],
     ['dir then file', site({ name: 'a/b', body: 'y' }, { name: 'a', body: 'x' }), 'path-collision', 'a'],
-    ['case collision on an implied dir', site({ name: 'Img/a.png' }, { name: 'img/b.png' }), 'path-collision', 'img/b.png'],
+    [
+      'case collision on an implied dir',
+      site({ name: 'Img/a.png' }, { name: 'img/b.png' }),
+      'path-collision',
+      'img/b.png',
+    ],
     ['bad checksum', site({ name: 'x.txt', body: 'x', checksum: 1234 }), 'bad-header-checksum'],
     ['unknown magic', site({ name: 'x.txt', body: 'x', patch: [[257, 'nustar\0\0']] }), 'bad-header'],
-    ['base-256 size', site({ name: 'x.bin', patch: [[124, Uint8Array.of(0x80, ...new Uint8Array(10), 1)]] }), 'bad-header', 'x.bin'],
+    [
+      'base-256 size',
+      site({ name: 'x.bin', patch: [[124, Uint8Array.of(0x80, ...new Uint8Array(10), 1)]] }),
+      'bad-header',
+      'x.bin',
+    ],
     ['directory with a size', site({ name: 'd/', type: '5', size: 1 }), 'bad-header', 'd/'],
-    ['zero block then entry', gzip(concat(entry(INDEX), new Uint8Array(512), tar([{ name: 'late.txt', body: 'x' }]))), 'bad-header'],
+    [
+      'zero block then entry',
+      gzip(concat(entry(INDEX), new Uint8Array(512), tar([{ name: 'late.txt', body: 'x' }]))),
+      'bad-header',
+    ],
     ['non-zero bytes after the tar EOF marker', gzip(concat(tar([INDEX]), bytes('junk'))), 'trailing-data'],
     ['missing index.html', gzip(tar([{ name: 'about.html', body: 'x' }])), 'missing-index-html'],
     ['nested-only dist/index.html', gzip(tar([{ name: 'dist/index.html', body: 'x' }])), 'missing-index-html'],
@@ -166,15 +185,18 @@ describe('digest claim', () => {
     expect(await validateTarGz(happy, sha256('something else'))).toStrictEqual(rejected('digest-mismatch'));
   });
 
-  it.each(['abc', 'g'.repeat(64), `${sha256('x')}0`, ''])('rejects malformed claim %j without reading input', async (claim) => {
-    let pulled = false;
-    const input = (async function* () {
-      pulled = true;
-      yield happy;
-    })();
-    expect(await validateTarGz(input, claim)).toStrictEqual(rejected('bad-digest-claim'));
-    expect(pulled).toBe(false);
-  });
+  it.each(['abc', 'g'.repeat(64), `${sha256('x')}0`, ''])(
+    'rejects malformed claim %j without reading input',
+    async (claim) => {
+      let pulled = false;
+      const input = (async function* () {
+        pulled = true;
+        yield happy;
+      })();
+      expect(await validateTarGz(input, claim)).toStrictEqual(rejected('bad-digest-claim'));
+      expect(pulled).toBe(false);
+    },
+  );
 });
 
 describe('size limits', () => {
@@ -183,7 +205,9 @@ describe('size limits', () => {
 
   it('allows a decompressed size exactly at maxUncompressedBytes', async () => {
     expect(await validate(gz, { maxUncompressedBytes: plain.length })).toMatchObject({ ok: true });
-    expect(await validate(gz, { maxUncompressedBytes: plain.length - 1 })).toStrictEqual(rejected('uncompressed-too-large'));
+    expect(await validate(gz, { maxUncompressedBytes: plain.length - 1 })).toStrictEqual(
+      rejected('uncompressed-too-large'),
+    );
   });
 
   it('allows a compressed size exactly at maxCompressedBytes', async () => {
@@ -216,12 +240,13 @@ describe('programmer errors', () => {
     await expect(validateTarGz(happy, sha256(happy), { maxCompressedBytes: bad })).rejects.toThrow(RangeError);
   });
 
-  it.each([['a string', 'not bytes'], ['null', null], ['an ArrayBuffer', new ArrayBuffer(8)]])(
-    'throws TypeError for %s as input',
-    async (_, input) => {
-      await expect(validateTarGz(input as never, sha256(happy))).rejects.toThrow(TypeError);
-    },
-  );
+  it.each([
+    ['a string', 'not bytes'],
+    ['null', null],
+    ['an ArrayBuffer', new ArrayBuffer(8)],
+  ])('throws TypeError for %s as input', async (_, input) => {
+    await expect(validateTarGz(input as never, sha256(happy))).rejects.toThrow(TypeError);
+  });
 
   it('throws TypeError for a stream that yields strings', async () => {
     const stream = Readable.from([Buffer.from(happy)], { objectMode: false });

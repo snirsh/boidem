@@ -11,19 +11,60 @@ export const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const MAX_ATTRIBUTE = 2048;
 const RASTER_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/avif', 'image/gif']);
 // Root files a site can ship instead of declaring og:image, in order of preference.
-export const STILLS = ['og.png', 'og.jpg', 'og.webp', 'preview.png', 'preview.jpg', 'preview.webp', 'still.png', 'still.jpg', 'still.webp'];
+export const STILLS = [
+  'og.png',
+  'og.jpg',
+  'og.webp',
+  'preview.png',
+  'preview.jpg',
+  'preview.webp',
+  'still.png',
+  'still.jpg',
+  'still.webp',
+];
 // Elements whose text is not markup, so a "<title>" inside them is not the page title.
-const RAW_TEXT = new Set(['script', 'style', 'template', 'textarea', 'noscript', 'xmp', 'iframe', 'noembed', 'noframes']);
+const RAW_TEXT = new Set([
+  'script',
+  'style',
+  'template',
+  'textarea',
+  'noscript',
+  'xmp',
+  'iframe',
+  'noembed',
+  'noframes',
+]);
 const NAMED: Record<string, string> = {
-  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', hellip: '…', mdash: '—', ndash: '–',
-  middot: '·', copy: '©', reg: '®', trade: '™', lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', laquo: '«', raquo: '»',
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: ' ',
+  hellip: '…',
+  mdash: '—',
+  ndash: '–',
+  middot: '·',
+  copy: '©',
+  reg: '®',
+  trade: '™',
+  lsquo: '‘',
+  rsquo: '’',
+  ldquo: '“',
+  rdquo: '”',
+  laquo: '«',
+  raquo: '»',
 };
 // C0/C1 controls, bidi overrides and isolates, zero-width characters, and the BOM.
 const INVISIBLE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f​-‏‪-‮⁠-⁩﻿]/g;
 
 export function parseHead(html: string): Head {
   const head: Record<'title' | 'ogTitle' | 'description' | 'ogDescription' | 'ogImage', string | null> = {
-    title: null, ogTitle: null, description: null, ogDescription: null, ogImage: null,
+    title: null,
+    ogTitle: null,
+    description: null,
+    ogDescription: null,
+    ogImage: null,
   };
   const lower = html.toLowerCase();
   let i = 0;
@@ -45,7 +86,15 @@ export function parseHead(html: string): Head {
       const attrs = attributes(html.slice(i + 1 + name.length, tagEnd));
       const key = (attrs.get('property') ?? attrs.get('name') ?? '').toLowerCase();
       const content = attrs.get('content');
-      const slot = ({ description: 'description', 'og:description': 'ogDescription', 'og:title': 'ogTitle', 'og:image': 'ogImage', 'og:image:url': 'ogImage' } as const)[key];
+      const slot = (
+        {
+          description: 'description',
+          'og:description': 'ogDescription',
+          'og:title': 'ogTitle',
+          'og:image': 'ogImage',
+          'og:image:url': 'ogImage',
+        } as const
+      )[key];
       if (slot && content !== undefined && head[slot] === null) head[slot] = content;
     }
     if (name === 'title' || RAW_TEXT.has(name)) {
@@ -91,12 +140,15 @@ function attributes(source: string): Map<string, string> {
 }
 
 export function decodeEntities(text: string): string {
-  return text.replace(/&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,8}));?/gi, (match, hex?: string, dec?: string, name?: string) => {
-    if (name !== undefined) return NAMED[name.toLowerCase()] ?? match;
-    const code = Number.parseInt(hex ?? dec ?? '', hex === undefined ? 10 : 16);
-    const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
-    return valid ? String.fromCodePoint(code) : '�';
-  });
+  return text.replace(
+    /&(?:#x([0-9a-f]{1,6})|#(\d{1,7})|([a-z]{2,8}));?/gi,
+    (match, hex?: string, dec?: string, name?: string) => {
+      if (name !== undefined) return NAMED[name.toLowerCase()] ?? match;
+      const code = Number.parseInt(hex ?? dec ?? '', hex === undefined ? 10 : 16);
+      const valid = code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff);
+      return valid ? String.fromCodePoint(code) : '�';
+    },
+  );
 }
 
 // Plain text, one line, at most max characters (code points), cut at a word where one is near.
@@ -118,11 +170,21 @@ export function imageUrl(slug: string, path: string): string | null {
 }
 
 // The site's own raster image for its card: og:image when it names a file in this deployment, else a conventional still.
-export function pickImage(slug: string, files: ReadonlyMap<string, ManifestFile>, ogImage: string | null): string | null {
+export function pickImage(
+  slug: string,
+  files: ReadonlyMap<string, ManifestFile>,
+  ogImage: string | null,
+): string | null {
   const usable = (path: string | null): path is string => {
     const file = path === null ? undefined : files.get(path);
     const type = file?.contentType.split(';', 1)[0]?.trim().toLowerCase() ?? '';
-    return !!file && RASTER_TYPES.has(type) && file.size > 0 && file.size <= MAX_IMAGE_BYTES && imageUrl(slug, path!) !== null;
+    return (
+      !!file &&
+      RASTER_TYPES.has(type) &&
+      file.size > 0 &&
+      file.size <= MAX_IMAGE_BYTES &&
+      imageUrl(slug, path!) !== null
+    );
   };
   const declared = ogImage === null ? null : sameSitePath(slug, ogImage);
   if (usable(declared)) return declared;

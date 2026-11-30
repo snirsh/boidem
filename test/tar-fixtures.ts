@@ -64,12 +64,17 @@ function paxRecord(key: string, value: string): string {
 }
 
 export function pax(records: Record<string, string>, target: EntrySpec & { name: string }): EntrySpec[] {
-  const body = Object.entries(records).map(([key, value]) => paxRecord(key, value)).join('');
+  const body = Object.entries(records)
+    .map(([key, value]) => paxRecord(key, value))
+    .join('');
   return [{ name: `PaxHeader/${target.name}`, type: 'x', body }, target];
 }
 
 export function gnuLongName(longName: string, target: Omit<EntrySpec, 'name'>): EntrySpec[] {
-  return [{ name: '././@LongLink', type: 'L', body: `${longName}\0` }, { ...target, name: longName.slice(0, 100) }];
+  return [
+    { name: '././@LongLink', type: 'L', body: `${longName}\0` },
+    { ...target, name: longName.slice(0, 100) },
+  ];
 }
 
 export function chunked(data: Uint8Array, size: number): Readable {

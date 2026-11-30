@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { clean, DESCRIPTION_MAX, imageUrl, MAX_IMAGE_BYTES, parseHead, pickImage, TITLE_MAX } from '../../src/showcase/card.js';
+import {
+  clean,
+  DESCRIPTION_MAX,
+  imageUrl,
+  MAX_IMAGE_BYTES,
+  parseHead,
+  pickImage,
+  TITLE_MAX,
+} from '../../src/showcase/card.js';
 import type { ManifestFile } from '../../src/storage/store.js';
 
 const file = (contentType: string, size = 100): ManifestFile => ({ sha256: 'a'.repeat(64), contentType, size });
@@ -11,13 +19,21 @@ describe('parseHead', () => {
       <meta charset="utf-8"><title>  The   specimen · boidem </title>
       <meta name="Description" content="A site in a jar.">
       <meta property="og:image" content="still.webp"></head><body><title>not this</title></body></html>`;
-    expect(parseHead(html)).toStrictEqual({ title: 'The specimen · boidem', description: 'A site in a jar.', ogImage: 'still.webp' });
+    expect(parseHead(html)).toStrictEqual({
+      title: 'The specimen · boidem',
+      description: 'A site in a jar.',
+      ogImage: 'still.webp',
+    });
   });
 
   it('decodes entities, drops invisible and bidi characters, and collapses whitespace', () => {
     const html = `<title>a &amp; b &lt;i&gt; &#x41;&#66; &copy; &bogus; &#0; ‮evil‬\n\tz</title>
       <meta content='it&#39;s &quot;fine&quot;' name=description>`;
-    expect(parseHead(html)).toStrictEqual({ title: 'a & b <i> AB © &bogus; � evil z', description: 'it\'s "fine"', ogImage: null });
+    expect(parseHead(html)).toStrictEqual({
+      title: 'a & b <i> AB © &bogus; � evil z',
+      description: 'it\'s "fine"',
+      ogImage: null,
+    });
   });
 
   it('ignores titles and metas inside comments, scripts, styles and templates', () => {
@@ -46,7 +62,14 @@ describe('parseHead', () => {
   });
 
   it('survives unterminated markup and junk', () => {
-    for (const html of ['<title>open', '<meta content="x', '<!-- never closed <title>x</title>', '<<<>>><', '', '<title></title>']) {
+    for (const html of [
+      '<title>open',
+      '<meta content="x',
+      '<!-- never closed <title>x</title>',
+      '<<<>>><',
+      '',
+      '<title></title>',
+    ]) {
       expect(() => parseHead(html)).not.toThrow();
     }
     expect(parseHead('<title>open').title).toBe('open');
@@ -54,8 +77,14 @@ describe('parseHead', () => {
   });
 
   it('returns hostile text as text for the renderer to escape', () => {
-    const head = parseHead(`<title>"&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title><meta name="description" content="<img src=x onerror=alert(1)>">`);
-    expect(head).toStrictEqual({ title: '"><script>alert(1)</script>', description: '<img src=x onerror=alert(1)>', ogImage: null });
+    const head = parseHead(
+      `<title>"&gt;&lt;script&gt;alert(1)&lt;/script&gt;</title><meta name="description" content="<img src=x onerror=alert(1)>">`,
+    );
+    expect(head).toStrictEqual({
+      title: '"><script>alert(1)</script>',
+      description: '<img src=x onerror=alert(1)>',
+      ogImage: null,
+    });
   });
 });
 
@@ -106,11 +135,19 @@ describe('pickImage', () => {
   });
 
   it('returns null when nothing usable exists', () => {
-    expect(pickImage('s', files({ 'index.html': file('text/html'), 'still.svg': file('image/svg+xml') }), null)).toBeNull();
+    expect(
+      pickImage('s', files({ 'index.html': file('text/html'), 'still.svg': file('image/svg+xml') }), null),
+    ).toBeNull();
   });
 
   it('prefers og.png over preview and still', () => {
-    expect(pickImage('s', files({ 'still.webp': file('image/webp'), 'og.png': file('image/png'), 'preview.jpg': file('image/jpeg') }), null)).toBe('og.png');
+    expect(
+      pickImage(
+        's',
+        files({ 'still.webp': file('image/webp'), 'og.png': file('image/png'), 'preview.jpg': file('image/jpeg') }),
+        null,
+      ),
+    ).toBe('og.png');
   });
 });
 

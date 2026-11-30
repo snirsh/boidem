@@ -21,13 +21,16 @@ afterAll(async () => {
 });
 
 describe('api/serve', () => {
-  it.each(['/s/', '/api/serve'])('answers %s with a 404 carrying the sandbox headers when R2 is not configured', async (path) => {
-    const res = await send(path);
-    expect(res.status).toBe(404);
-    expect(security(res.headers)).toStrictEqual(SANDBOX_NO_STORE);
-    expect(res.headers['content-type']).toBe(HTML_TYPE);
-    expectOwnPage(res.body);
-  });
+  it.each(['/s/', '/api/serve'])(
+    'answers %s with a 404 carrying the sandbox headers when R2 is not configured',
+    async (path) => {
+      const res = await send(path);
+      expect(res.status).toBe(404);
+      expect(security(res.headers)).toStrictEqual(SANDBOX_NO_STORE);
+      expect(res.headers['content-type']).toBe(HTML_TYPE);
+      expectOwnPage(res.body);
+    },
+  );
 
   it.each(METHODS)('answers %s with the sandbox headers', async (method) => {
     const res = await send('/s/', method);

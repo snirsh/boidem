@@ -4,7 +4,15 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 
 export const ACTIONS = { deploy: 'deploy' } as const;
 export type Action = (typeof ACTIONS)[keyof typeof ACTIONS];
-export type TokenPayload = { v: 1; deviceId: string; slug: string; action: Action; iat: number; exp: number; nonce: string };
+export type TokenPayload = {
+  v: 1;
+  deviceId: string;
+  slug: string;
+  action: Action;
+  iat: number;
+  exp: number;
+  nonce: string;
+};
 
 export const MAX_TOKEN_SECONDS = 600;
 export const CLOCK_SKEW_SECONDS = 60;
@@ -68,7 +76,13 @@ export function mintToken(
   { now = Date.now(), ttlSeconds = 300 }: { now?: number; ttlSeconds?: number } = {},
 ): string {
   const iat = Math.floor(now / 1000);
-  const payload: TokenPayload = { v: 1, ...claims, iat, exp: iat + ttlSeconds, nonce: randomBytes(16).toString('base64url') };
+  const payload: TokenPayload = {
+    v: 1,
+    ...claims,
+    iat,
+    exp: iat + ttlSeconds,
+    nonce: randomBytes(16).toString('base64url'),
+  };
   return seal(deviceKey, payload);
 }
 
@@ -80,12 +94,15 @@ export function verifyToken(
   now: number,
 ): string | null {
   const payload = unseal(token, (p) =>
-    isObject(p) && typeof p.deviceId === 'string' && DEVICE_ID.test(p.deviceId) ? deriveDeviceKey(masterKey, p.deviceId) : null,
+    isObject(p) && typeof p.deviceId === 'string' && DEVICE_ID.test(p.deviceId)
+      ? deriveDeviceKey(masterKey, p.deviceId)
+      : null,
   );
   if (!isTokenPayload(payload)) return null;
   const nowSeconds = Math.floor(now / 1000);
   const { iat, exp } = payload;
-  if (exp <= nowSeconds || exp <= iat || exp - iat > MAX_TOKEN_SECONDS || iat > nowSeconds + CLOCK_SKEW_SECONDS) return null;
+  if (exp <= nowSeconds || exp <= iat || exp - iat > MAX_TOKEN_SECONDS || iat > nowSeconds + CLOCK_SKEW_SECONDS)
+    return null;
   if (payload.slug !== expected.slug || payload.action !== expected.action) return null;
   return payload.deviceId;
 }

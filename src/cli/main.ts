@@ -29,7 +29,8 @@ const COMMANDS = new Map<string, Command>([
   [
     'deploy',
     {
-      usage: 'deploy <dir|file.html> [--slug <slug>] [--replace <deployId> | --force] [--public | --private] [--unlisted | --listed] [--base-url <url>]',
+      usage:
+        'deploy <dir|file.html> [--slug <slug>] [--replace <deployId> | --force] [--public | --private] [--unlisted | --listed] [--base-url <url>]',
       summary: 'deploy a directory with an index.html, or a single .html file',
       options: {
         slug: { type: 'string' },
@@ -43,7 +44,8 @@ const COMMANDS = new Map<string, Command>([
       },
       run: async (io, positionals, values) => {
         const [input, ...extra] = positionals;
-        if (input === undefined || extra.length > 0) throw new CliError('deploy takes exactly one directory or .html file', 2);
+        if (input === undefined || extra.length > 0)
+          throw new CliError('deploy takes exactly one directory or .html file', 2);
         if (values.public && values.private) throw new CliError('pass --public or --private, not both', 2);
         if (values.unlisted && values.listed) throw new CliError('pass --unlisted or --listed, not both', 2);
         await deploy(io, {
@@ -62,11 +64,12 @@ const COMMANDS = new Map<string, Command>([
     'device keygen',
     {
       usage: 'device keygen <deviceId> [--name <name>] [--force]',
-      summary: 'derive this machine\'s device key from UPLOAD_HMAC_KEY read on stdin',
+      summary: "derive this machine's device key from UPLOAD_HMAC_KEY read on stdin",
       options: { name: { type: 'string' }, force: { type: 'boolean' } },
       run: async (io, positionals, values) => {
         const [deviceId, ...extra] = positionals;
-        if (deviceId === undefined || extra.length > 0) throw new CliError('device keygen takes exactly one device id', 2);
+        if (deviceId === undefined || extra.length > 0)
+          throw new CliError('device keygen takes exactly one device id', 2);
         await keygen(io, deviceId, { name: str(values.name), force: values.force === true });
       },
     },

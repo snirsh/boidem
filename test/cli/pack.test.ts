@@ -9,9 +9,10 @@ type TarEntry = { path: string; type: string; mode: string; uid: string; gid: st
 
 function list(tarGz: Buffer): TarEntry[] {
   const tar = gunzipSync(tarGz);
-  const field = (block: Buffer, start: number, end: number) => block.subarray(start, end).toString('utf8').replace(/\0.*$/s, '');
+  const field = (block: Buffer, start: number, end: number) =>
+    block.subarray(start, end).toString('utf8').replace(/\0.*$/s, '');
   const out: TarEntry[] = [];
-  for (let at = 0; at < tar.length; ) {
+  for (let at = 0; at < tar.length;) {
     const block = tar.subarray(at, at + 512);
     if (block.every((b) => b === 0)) break;
     const size = parseInt(field(block, 124, 136), 8);
@@ -45,7 +46,11 @@ describe('pack', () => {
     const copy = tempDir('copy');
     cpSync(first, copy, { recursive: true });
     utimesSync(join(copy, 'index.html'), 1_000_000, 1_000_000);
-    const [a, b, c] = await Promise.all([pack(await resolveInput(first)), pack(await resolveInput(first)), pack(await resolveInput(copy))]);
+    const [a, b, c] = await Promise.all([
+      pack(await resolveInput(first)),
+      pack(await resolveInput(first)),
+      pack(await resolveInput(copy)),
+    ]);
     expect(b.tarGz.equals(a.tarGz)).toBe(true);
     expect(c.tarGz.equals(a.tarGz)).toBe(true);
     expect(c.tarSha256).toBe(a.tarSha256);
@@ -55,16 +60,39 @@ describe('pack', () => {
   it('writes entries in byte order of the full path, with fixed ustar fields', async () => {
     const packed = await pack(await resolveInput(writeTree(tempDir('site'), SITE)));
     const entries = list(packed.tarGz);
-    expect(entries.map((e) => e.path)).toStrictEqual(['B.txt', 'a-c.txt', 'a/b.txt', `${'d'.repeat(60)}/${'e'.repeat(60)}.css`, 'index.html']);
-    for (const e of entries) expect([e.type, e.mode, e.uid, e.gid, e.mtime]).toStrictEqual(['0', '0000644', '0000000', '0000000', '00000000000']);
+    expect(entries.map((e) => e.path)).toStrictEqual([
+      'B.txt',
+      'a-c.txt',
+      'a/b.txt',
+      `${'d'.repeat(60)}/${'e'.repeat(60)}.css`,
+      'index.html',
+    ]);
+    for (const e of entries)
+      expect([e.type, e.mode, e.uid, e.gid, e.mtime]).toStrictEqual([
+        '0',
+        '0000644',
+        '0000000',
+        '0000000',
+        '00000000000',
+      ]);
   });
 
   it('builds the manifest the API expects: file entries with sha256 and size', async () => {
     const packed = await pack(await resolveInput(writeTree(tempDir('site'), { 'index.html': 'hi', 'x.css': 'hi' })));
     expect(packed.kind).toBe('site');
     expect(packed.files).toStrictEqual([
-      { path: 'index.html', type: 'file', size: 2, sha256: '8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4' },
-      { path: 'x.css', type: 'file', size: 2, sha256: '8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4' },
+      {
+        path: 'index.html',
+        type: 'file',
+        size: 2,
+        sha256: '8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4',
+      },
+      {
+        path: 'x.css',
+        type: 'file',
+        size: 2,
+        sha256: '8f434346648f6b96df89dda901c5176b10a6d83961dd3c1ac88b59b2dc327aa4',
+      },
     ]);
     expect(packed.manifest.blobs).toHaveLength(1);
   });
@@ -100,7 +128,9 @@ describe('pack', () => {
   it('rejects a symlink inside the site, and a symlinked site root', async () => {
     const dir = writeTree(tempDir('site'), { 'index.html': 'hi' });
     symlinkSync('/etc/hosts', join(dir, 'hosts'));
-    await expect(pack(await resolveInput(dir))).rejects.toThrow('hosts is a symlink; only regular files and directories can be deployed');
+    await expect(pack(await resolveInput(dir))).rejects.toThrow(
+      'hosts is a symlink; only regular files and directories can be deployed',
+    );
     const link = join(tempDir('link'), 'site');
     symlinkSync(writeTree(tempDir('real'), { 'index.html': 'hi' }), link);
     await expect(resolveInput(link)).rejects.toThrow('is a symlink');
@@ -138,7 +168,11 @@ describe('pack', () => {
 });
 
 describe('deploy input errors stop before any network call', () => {
-  const env = { XDG_CONFIG_HOME: tempDir('cfg'), BOIDEM_DEVICE_ID: 'laptop', BOIDEM_DEVICE_KEY: Buffer.alloc(32, 7).toString('base64url') };
+  const env = {
+    XDG_CONFIG_HOME: tempDir('cfg'),
+    BOIDEM_DEVICE_ID: 'laptop',
+    BOIDEM_DEVICE_KEY: Buffer.alloc(32, 7).toString('base64url'),
+  };
 
   it('says markdown is not yet supported', async () => {
     const dir = writeTree(tempDir('md'), { 'README.md': '# hi' });
@@ -154,7 +188,9 @@ describe('deploy input errors stop before any network call', () => {
     const fetchSpy = vi.fn<typeof fetch>();
     const { code, stderr } = await cli(['deploy', dir, '--slug', 'many'], env, { fetchImpl: fetchSpy });
     expect(code).toBe(1);
-    expect(stderr).toMatch(/^boidem: the manifest is \d+ bytes, over the server's 1048576-byte request limit; deploy fewer files\n$/);
+    expect(stderr).toMatch(
+      /^boidem: the manifest is \d+ bytes, over the server's 1048576-byte request limit; deploy fewer files\n$/,
+    );
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -180,7 +216,8 @@ describe('slug', () => {
 
   it('checks --slug against the same rule and reserved list', () => {
     expect(chooseSlug('ok-1', 'ignored')).toBe('ok-1');
-    for (const bad of ['_b', 'admin', 'Upper', '-lead', 'x'.repeat(64), '']) expect(() => chooseSlug(bad, 'x')).toThrow('invalid slug');
+    for (const bad of ['_b', 'admin', 'Upper', '-lead', 'x'.repeat(64), ''])
+      expect(() => chooseSlug(bad, 'x')).toThrow('invalid slug');
   });
 
   it('prints the chosen slug', async () => {

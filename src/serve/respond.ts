@@ -27,7 +27,12 @@ const APP_PAGE_SECURITY = {
 
 export const responder =
   (security: Record<string, string>) =>
-  (status: number, cache: CachePolicy, headers: Record<string, string> = {}, body: BodyInit | null = null): Response => {
+  (
+    status: number,
+    cache: CachePolicy,
+    headers: Record<string, string> = {},
+    body: BodyInit | null = null,
+  ): Response => {
     const merged = new Headers(headers);
     merged.set('cache-control', CACHE_CONTROL[cache]);
     for (const [name, value] of Object.entries(security)) merged.set(name, value);

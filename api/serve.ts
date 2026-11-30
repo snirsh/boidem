@@ -12,7 +12,8 @@ const store = storeFromEnv(process.env);
 export default async function serve(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const target = req.url ?? '/';
   const headers = new Headers();
-  for (let i = 0; i < req.rawHeaders.length; i += 2) headers.append(req.rawHeaders[i] ?? '', req.rawHeaders[i + 1] ?? '');
+  for (let i = 0; i < req.rawHeaders.length; i += 2)
+    headers.append(req.rawHeaders[i] ?? '', req.rawHeaders[i + 1] ?? '');
   const url = URL.parse(target, `https://${req.headers.host}`) ?? 'https://localhost/';
   try {
     const response = await handleSiteRequest(new Request(url, { method: req.method, headers }), target, store);
