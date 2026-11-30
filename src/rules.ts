@@ -4,15 +4,28 @@ export type RuleCode = 'bad-path' | 'duplicate-path' | 'path-collision' | 'missi
 export const MAX_SITE_BYTES = 100 * 1024 * 1024;
 
 const CONTENT_TYPES = new Map([
-  ['html', 'text/html; charset=utf-8'], ['htm', 'text/html; charset=utf-8'],
+  ['html', 'text/html; charset=utf-8'],
+  ['htm', 'text/html; charset=utf-8'],
   ['css', 'text/css; charset=utf-8'],
-  ['js', 'text/javascript; charset=utf-8'], ['mjs', 'text/javascript; charset=utf-8'],
-  ['json', 'application/json; charset=utf-8'], ['map', 'application/json; charset=utf-8'],
-  ['svg', 'image/svg+xml; charset=utf-8'], ['xml', 'application/xml; charset=utf-8'],
-  ['txt', 'text/plain; charset=utf-8'], ['md', 'text/markdown; charset=utf-8'],
-  ['png', 'image/png'], ['jpg', 'image/jpeg'], ['jpeg', 'image/jpeg'], ['gif', 'image/gif'],
-  ['webp', 'image/webp'], ['avif', 'image/avif'], ['ico', 'image/x-icon'],
-  ['wasm', 'application/wasm'], ['woff', 'font/woff'], ['woff2', 'font/woff2'], ['pdf', 'application/pdf'],
+  ['js', 'text/javascript; charset=utf-8'],
+  ['mjs', 'text/javascript; charset=utf-8'],
+  ['json', 'application/json; charset=utf-8'],
+  ['map', 'application/json; charset=utf-8'],
+  ['svg', 'image/svg+xml; charset=utf-8'],
+  ['xml', 'application/xml; charset=utf-8'],
+  ['txt', 'text/plain; charset=utf-8'],
+  ['md', 'text/markdown; charset=utf-8'],
+  ['png', 'image/png'],
+  ['jpg', 'image/jpeg'],
+  ['jpeg', 'image/jpeg'],
+  ['gif', 'image/gif'],
+  ['webp', 'image/webp'],
+  ['avif', 'image/avif'],
+  ['ico', 'image/x-icon'],
+  ['wasm', 'application/wasm'],
+  ['woff', 'font/woff'],
+  ['woff2', 'font/woff2'],
+  ['pdf', 'application/pdf'],
 ]);
 
 export class Rejection<C extends string = RuleCode> extends Error {

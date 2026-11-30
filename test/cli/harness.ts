@@ -36,7 +36,10 @@ export function readTree(root: string): Record<string, string> {
   return Object.fromEntries(
     readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((e) => e.isFile())
-      .map((e) => [join(e.parentPath, e.name).slice(root.length + 1), readFileSync(join(e.parentPath, e.name), 'latin1')]),
+      .map((e) => [
+        join(e.parentPath, e.name).slice(root.length + 1),
+        readFileSync(join(e.parentPath, e.name), 'latin1'),
+      ]),
   );
 }
 
@@ -53,7 +56,9 @@ export async function startServer() {
     seen.push({ method: req.method ?? '', url, headers: req.headers, body: bytes.toString('latin1') });
     if (url.startsWith('/_presigned?')) {
       const lengthOk = req.headers['content-length'] === String(bytes.length);
-      res.statusCode = lengthOk ? store.upload(`memory://put${url.slice('/_presigned'.length)}`, bytes, req.headers['content-type'] ?? '') : 403;
+      res.statusCode = lengthOk
+        ? store.upload(`memory://put${url.slice('/_presigned'.length)}`, bytes, req.headers['content-type'] ?? '')
+        : 403;
       res.end();
       return;
     }
@@ -96,7 +101,11 @@ export async function startServer() {
 
 export type Outbound = { url: string; headers: Record<string, string>; body: string };
 
-export async function cli(argv: string[], env: Io['env'], { stdin = '', fetchImpl = fetch }: { stdin?: string; fetchImpl?: typeof fetch } = {}) {
+export async function cli(
+  argv: string[],
+  env: Io['env'],
+  { stdin = '', fetchImpl = fetch }: { stdin?: string; fetchImpl?: typeof fetch } = {},
+) {
   let stdout = '';
   let stderr = '';
   const outbound: Outbound[] = [];
@@ -105,7 +114,12 @@ export async function cli(argv: string[], env: Io['env'], { stdin = '', fetchImp
     outbound.push({
       url: String(input),
       headers: Object.fromEntries(new Headers(init?.headers).entries()),
-      body: body === undefined || body === null ? '' : typeof body === 'string' ? body : Buffer.from(body as Uint8Array).toString('latin1'),
+      body:
+        body === undefined || body === null
+          ? ''
+          : typeof body === 'string'
+            ? body
+            : Buffer.from(body as Uint8Array).toString('latin1'),
     });
     return fetchImpl(input, init);
   };

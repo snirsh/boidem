@@ -21,7 +21,8 @@ function destination(path: string): string | undefined {
   const { routes, error } = getTransformedRoutes(config as Parameters<typeof getTransformedRoutes>[0]);
   if (error || !routes) throw new Error(error?.message ?? 'vercel.json produced no routes');
   for (const route of routes) {
-    if ('src' in route && route.src !== undefined && route.dest !== undefined && new RegExp(route.src).test(path)) return route.dest.split('?', 1)[0];
+    if ('src' in route && route.src !== undefined && route.dest !== undefined && new RegExp(route.src).test(path))
+      return route.dest.split('?', 1)[0];
   }
   return undefined;
 }
@@ -61,7 +62,10 @@ describe('vercel.json', () => {
     expect(config.headers).toStrictEqual([
       {
         source: '/_b/(.*)',
-        headers: Object.entries({ ...APP_SECURITY, 'cache-control': 'no-store' }).map(([key, value]) => ({ key, value })),
+        headers: Object.entries({ ...APP_SECURITY, 'cache-control': 'no-store' }).map(([key, value]) => ({
+          key,
+          value,
+        })),
       },
     ]);
   });

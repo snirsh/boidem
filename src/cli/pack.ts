@@ -40,31 +40,46 @@ export async function resolveInput(arg: string): Promise<Input> {
 export function chooseSlug(flag: string | undefined, name: string): string {
   if (flag !== undefined) {
     if (!isSiteSlug(flag)) {
-      throw new CliError(`invalid slug ${JSON.stringify(flag)}: use up to 63 of a-z, 0-9 and -, starting with a letter or digit`);
+      throw new CliError(
+        `invalid slug ${JSON.stringify(flag)}: use up to 63 of a-z, 0-9 and -, starting with a letter or digit`,
+      );
     }
     return flag;
   }
-  const derived = name.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, MAX_SLUG).replace(/-+$/, '');
-  if (!isSiteSlug(derived)) throw new CliError(`cannot derive a usable slug from ${JSON.stringify(name)}; pass --slug <slug>`);
+  const derived = name
+    .toLowerCase()
+    .replace(/[^a-z0-9-]+/g, '-')
+    .replace(/^-+/, '')
+    .slice(0, MAX_SLUG)
+    .replace(/-+$/, '');
+  if (!isSiteSlug(derived))
+    throw new CliError(`cannot derive a usable slug from ${JSON.stringify(name)}; pass --slug <slug>`);
   return derived;
 }
 
 export async function pack(input: Input): Promise<Packed> {
   const entries: FileEntry[] =
-    input.kind === 'html' ? [{ path: 'index.html', bytes: await readRegular(input.file, 'index.html') }] : await walk(input.dir);
+    input.kind === 'html'
+      ? [{ path: 'index.html', bytes: await readRegular(input.file, 'index.html') }]
+      : await walk(input.dir);
   const tarGz = gzipSync(tar(entries), { level: 9 });
   // The gzip OS byte varies by platform; fixing it keeps tarSha256 the same on macOS and Linux.
   tarGz[9] = 0xff;
   const tarSha256 = createHash('sha256').update(tarGz).digest('hex');
   const tarLimit = MAX_SITE_BYTES + TAR_BYTES_PER_FILE * entries.length + TAR_FIXED_BYTES;
-  const checked = await validateTarGz(tarGz, tarSha256, { maxCompressedBytes: tarLimit, maxUncompressedBytes: tarLimit });
-  if (!checked.ok) throw new CliError(checked.entry === undefined ? checked.detail : `${checked.entry}: ${checked.detail}`);
+  const checked = await validateTarGz(tarGz, tarSha256, {
+    maxCompressedBytes: tarLimit,
+    maxUncompressedBytes: tarLimit,
+  });
+  if (!checked.ok)
+    throw new CliError(checked.entry === undefined ? checked.detail : `${checked.entry}: ${checked.detail}`);
   const files = checked.files.map(({ path, size, sha256 }): ManifestEntry => ({ path, type: 'file', size, sha256 }));
   let manifest: DeployManifest;
   try {
     manifest = validateManifest(input.kind, files);
   } catch (err) {
-    if (err instanceof Rejection) throw new CliError(err.entry === undefined ? err.message : `${err.entry}: ${err.message}`);
+    if (err instanceof Rejection)
+      throw new CliError(err.entry === undefined ? err.message : `${err.entry}: ${err.message}`);
     throw err;
   }
   const bytesByPath = new Map(entries.map((e) => [e.path, e.bytes]));
@@ -104,12 +119,14 @@ async function readRegular(abs: string, path: string): Promise<Buffer<ArrayBuffe
   try {
     handle = await fs.open(abs, constants.O_RDONLY | constants.O_NOFOLLOW);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ELOOP') throw new CliError(`${path} is a symlink; only regular files and directories can be deployed`);
+    if ((err as NodeJS.ErrnoException).code === 'ELOOP')
+      throw new CliError(`${path} is a symlink; only regular files and directories can be deployed`);
     throw err;
   }
   try {
     const stats = await handle.stat();
-    if (!stats.isFile()) throw new CliError(`${path} is ${describe(stats)}; only regular files and directories can be deployed`);
+    if (!stats.isFile())
+      throw new CliError(`${path} is ${describe(stats)}; only regular files and directories can be deployed`);
     return await handle.readFile();
   } finally {
     await handle.close();

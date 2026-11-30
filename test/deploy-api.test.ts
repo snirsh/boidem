@@ -8,7 +8,8 @@ let close: () => Promise<unknown>;
 const fetches: string[] = [];
 beforeAll(async () => {
   vi.stubEnv('UPLOAD_HMAC_KEY', '');
-  for (const name of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET']) vi.stubEnv(name, 'fake');
+  for (const name of ['R2_ACCOUNT_ID', 'R2_ACCESS_KEY_ID', 'R2_SECRET_ACCESS_KEY', 'R2_BUCKET'])
+    vi.stubEnv(name, 'fake');
   vi.stubGlobal('fetch', async (input: string | URL) => {
     fetches.push(String(input));
     return new Response(null, { status: 500 });

@@ -22,7 +22,9 @@ describe('validateManifest', () => {
     });
     expect(validateManifest('site', entries).deployId).toBe(h(canonical));
     expect(validateManifest('site', [...entries].reverse()).deployId).toBe(h(canonical));
-    expect(validateManifest('html', entries.slice(0, 1)).deployId).not.toBe(validateManifest('site', entries.slice(0, 1)).deployId);
+    expect(validateManifest('html', entries.slice(0, 1)).deployId).not.toBe(
+      validateManifest('site', entries.slice(0, 1)).deployId,
+    );
   });
 
   it('writes a deployment record that the site store parses back', () => {

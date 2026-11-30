@@ -28,7 +28,14 @@ type Ticket = {
   replace: Replace | null;
   exp: number;
 };
-type Ctx = { deps: DeployDeps; store: ObjectStore; now: number; slug: string; deviceId: string; body: Record<string, unknown> };
+type Ctx = {
+  deps: DeployDeps;
+  store: ObjectStore;
+  now: number;
+  slug: string;
+  deviceId: string;
+  body: Record<string, unknown>;
+};
 
 export { SITE_ORIGIN };
 export const MAX_BODY_BYTES = 1024 * 1024;
@@ -69,14 +76,21 @@ const blobKey = (sha256: string): string => `blobs/${sha256}`;
 const stagingKey = (deployId: string, sha256: string): string => `staging/${deployId}/${sha256}`;
 const ticketKey = (masterKey: Buffer): Buffer => createHmac('sha256', masterKey).update('boidem-ticket-v1').digest();
 
-export function deployDepsFromEnv(env: Record<string, string | undefined>, fetchImpl: typeof fetch = fetch): DeployDeps | null {
+export function deployDepsFromEnv(
+  env: Record<string, string | undefined>,
+  fetchImpl: typeof fetch = fetch,
+): DeployDeps | null {
   const masterKey = parseMasterKey(env.UPLOAD_HMAC_KEY);
   const r2 = r2ConfigFromEnv(env);
   return masterKey && r2 ? { masterKey, store: r2Store(r2, fetchImpl) } : null;
 }
 
 // pathname is the raw request path. Nothing touches the store before the token checks out.
-export async function handleDeployRequest(request: Request, pathname: string, deps: DeployDeps | null): Promise<Response> {
+export async function handleDeployRequest(
+  request: Request,
+  pathname: string,
+  deps: DeployDeps | null,
+): Promise<Response> {
   let step = 'request';
   try {
     if (!deps) fail(503, 'not configured');
@@ -122,7 +136,13 @@ async function readJsonBody(request: Request): Promise<Record<string, unknown>> 
   return body;
 }
 
-async function authorize(request: Request, deps: DeployDeps, slug: string, action: Action, now: number): Promise<string> {
+async function authorize(
+  request: Request,
+  deps: DeployDeps,
+  slug: string,
+  action: Action,
+  now: number,
+): Promise<string> {
   const token = /^Bearer ([A-Za-z0-9_.-]+)$/.exec(request.headers.get('authorization') ?? '')?.[1];
   const deviceId = token && verifyToken(token, deps.masterKey, { slug, action }, now);
   if (!deviceId) fail(401, 'unauthorized');
@@ -158,11 +178,13 @@ function parseManifestBody(body: Record<string, unknown>): DeployManifest {
 
 async function propose({ deps, store, now, slug, deviceId, body }: Ctx): Promise<Response> {
   const { tarSha256, replace = null, visibility = null, listed = null } = body;
-  if (typeof tarSha256 !== 'string' || !HEX64.test(tarSha256)) fail(400, 'tarSha256 must be 64 lowercase hex characters');
+  if (typeof tarSha256 !== 'string' || !HEX64.test(tarSha256))
+    fail(400, 'tarSha256 must be 64 lowercase hex characters');
   if (replace !== null && replace !== 'force' && !(typeof replace === 'string' && HEX64.test(replace))) {
     fail(400, 'replace must be a deployId or "force"');
   }
-  if (visibility !== null && visibility !== 'public' && visibility !== 'private') fail(400, 'visibility must be public or private');
+  if (visibility !== null && visibility !== 'public' && visibility !== 'private')
+    fail(400, 'visibility must be public or private');
   if (listed !== null && typeof listed !== 'boolean') fail(400, 'listed must be a boolean');
   const manifest = parseManifestBody(body);
   const { deployId } = manifest;
@@ -210,7 +232,9 @@ async function finalize({ deps, store, now, slug, deviceId, body }: Ctx): Promis
   const { deployId } = manifest;
   const missing = decodeBitmap(manifest.blobs, ticket.missingBitmap);
 
-  const results = await mapLimit(manifest.blobs, STORE_CONCURRENCY, (blob) => verifyBlob(store, deployId, blob, missing.has(blob)));
+  const results = await mapLimit(manifest.blobs, STORE_CONCURRENCY, (blob) =>
+    verifyBlob(store, deployId, blob, missing.has(blob)),
+  );
   for (const r of results) if (r.kind === 'failed') fail(r.status, r.error, { sha256: r.sha256 });
   const bytesAdded = results.reduce((sum, r) => sum + (r.kind === 'ok' ? r.added : 0), 0);
 
@@ -260,7 +284,13 @@ function guardReplace(record: SlugRecord | null, replace: Replace | null): void 
 }
 
 // One re-read on a lost race, then the replace guard decides against the new current. Never overwrites blindly.
-async function swapPointer(store: ObjectStore, slug: string, deployId: string, ticket: Ticket, nowIso: string): Promise<void> {
+async function swapPointer(
+  store: ObjectStore,
+  slug: string,
+  deployId: string,
+  ticket: Ticket,
+  nowIso: string,
+): Promise<void> {
   for (let attempt = 0; attempt < POINTER_ATTEMPTS; attempt++) {
     const current = await readSlug(store, slug);
     if (current?.record.current === deployId && hasSettings(current.record, ticket)) return;
@@ -282,7 +312,9 @@ async function swapPointer(store: ObjectStore, slug: string, deployId: string, t
 
 // Whether the record already has every setting the deploy asks for. Same bytes with a new setting is still a deploy.
 function hasSettings(record: SlugRecord, wanted: { visibility: Visibility | null; listed?: boolean | null }): boolean {
-  return (wanted.visibility ?? record.visibility) === record.visibility && (wanted.listed ?? record.listed) === record.listed;
+  return (
+    (wanted.visibility ?? record.visibility) === record.visibility && (wanted.listed ?? record.listed) === record.listed
+  );
 }
 
 async function readSlug(store: ObjectStore, slug: string): Promise<{ record: SlugRecord; etag: string } | null> {

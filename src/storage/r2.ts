@@ -14,7 +14,8 @@ export type R2Config = {
 export const PRESIGN_SECONDS = 600;
 const MAX_LIST_PAGES = 100;
 const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
-const unescapeXml = (value: string): string => value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name]!);
+const unescapeXml = (value: string): string =>
+  value.replace(/&(amp|lt|gt|quot|apos);/g, (_, name: string) => XML_ENTITIES[name]!);
 
 // Carries only the operation and status, so logging it never leaks a key, URL, or response body.
 export class StoreError extends Error {
@@ -113,7 +114,9 @@ export function r2Store(config: R2Config, fetchImpl: typeof fetch = fetch): Obje
         const xml = await res.text();
         if (!res.ok || xml.includes('<Error>')) throw new StoreError('LIST', res.status);
         for (const [, key = ''] of xml.matchAll(/<Key>([^<]*)<\/Key>/g)) keys.push(unescapeXml(key));
-        token = /<IsTruncated>true<\/IsTruncated>/.test(xml) ? unescapeXml(/<NextContinuationToken>([^<]+)</.exec(xml)?.[1] ?? '') : null;
+        token = /<IsTruncated>true<\/IsTruncated>/.test(xml)
+          ? unescapeXml(/<NextContinuationToken>([^<]+)</.exec(xml)?.[1] ?? '')
+          : null;
         if (!token) return keys;
       }
       throw new Error(`R2 LIST ${prefix} has more than ${MAX_LIST_PAGES} pages`);

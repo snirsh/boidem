@@ -2,7 +2,14 @@ import { text } from 'node:stream/consumers';
 import { errorLabel } from '../log.js';
 import { mapLimit } from '../map-limit.js';
 import { isSiteSlug } from '../serve/site.js';
-import { type ManifestFile, type ObjectStore, type StoredObject, parseManifest, parseSlugRecord, type SlugRecord } from '../storage/store.js';
+import {
+  type ManifestFile,
+  type ObjectStore,
+  type StoredObject,
+  parseManifest,
+  parseSlugRecord,
+  type SlugRecord,
+} from '../storage/store.js';
 import { DESCRIPTION_MAX, imageUrl, MAX_HEAD_BYTES, parseHead, pickImage, TITLE_MAX } from './card.js';
 
 // A card is derived from one deployment as served under one slug (og:image may name the slug), so it is keyed by both
@@ -10,7 +17,10 @@ import { DESCRIPTION_MAX, imageUrl, MAX_HEAD_BYTES, parseHead, pickImage, TITLE_
 export type Card = { title: string | null; description: string | null; image: string | null; deployedAt: string };
 export type ShowcaseSite = Card & { slug: string };
 export type Showcase = { builtAt: string; sites: ShowcaseSite[] };
-type IndexState = { kind: 'missing' } | { kind: 'unusable'; etag: string } | { kind: 'ok'; etag: string; showcase: Showcase };
+type IndexState =
+  | { kind: 'missing' }
+  | { kind: 'unusable'; etag: string }
+  | { kind: 'ok'; etag: string; showcase: Showcase };
 
 export const INDEX_KEY = 'index/showcase.json';
 export const MEMO_MS = 30_000;
@@ -34,7 +44,12 @@ const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'obj
 // read side repairs whatever this misses.
 export async function updateShowcase(
   store: ObjectStore,
-  { slug, deployId, files, deployedAt }: { slug: string; deployId: string; files: ReadonlyMap<string, ManifestFile>; deployedAt: string },
+  {
+    slug,
+    deployId,
+    files,
+    deployedAt,
+  }: { slug: string; deployId: string; files: ReadonlyMap<string, ManifestFile>; deployedAt: string },
 ): Promise<void> {
   try {
     await writeCard(store, slug, deployId, files, deployedAt);
@@ -62,7 +77,8 @@ export async function refreshShowcase(store: ObjectStore, slug: string): Promise
     const entry = record && (await entryFor(store, slug, record));
     const others = index.showcase.sites.filter((site) => site.slug !== slug);
     const showcase = { builtAt: index.showcase.builtAt, sites: ordered(entry ? [...others, entry] : others) };
-    if ((await store.putJson(INDEX_KEY, indexJson(showcase), { ifMatch: index.etag })) !== 'precondition-failed') return;
+    if ((await store.putJson(INDEX_KEY, indexJson(showcase), { ifMatch: index.etag })) !== 'precondition-failed')
+      return;
   }
   await store.putJson(INDEX_KEY, STALE_INDEX);
 }
@@ -119,7 +135,11 @@ async function readOrRebuild(store: ObjectStore, now: number): Promise<Showcase>
     // Only a confirmed conditional write proves no finalize changed a site since our reads. A 412, or a failure that
     // may or may not have landed, means the snapshot could show a site that has since gone private: read again.
     const written = await store
-      .putJson(INDEX_KEY, indexJson(showcase), index.kind === 'missing' ? { ifNoneMatch: '*' } : { ifMatch: index.etag })
+      .putJson(
+        INDEX_KEY,
+        indexJson(showcase),
+        index.kind === 'missing' ? { ifNoneMatch: '*' } : { ifMatch: index.etag },
+      )
       .catch((err: unknown) => {
         console.error(`showcase: writing the index: ${errorLabel(err)}`);
         return 'unconfirmed' as const;
@@ -170,15 +190,30 @@ async function cardFor(store: ObjectStore, slug: string, deployId: string): Prom
   return writeCard(store, slug, deployId, manifest.files, manifest.createdAt);
 }
 
-async function writeCard(store: ObjectStore, slug: string, deployId: string, files: ReadonlyMap<string, ManifestFile>, deployedAt: string): Promise<Card> {
+async function writeCard(
+  store: ObjectStore,
+  slug: string,
+  deployId: string,
+  files: ReadonlyMap<string, ManifestFile>,
+  deployedAt: string,
+): Promise<Card> {
   const index = files.get('index.html');
-  const head = index ? parseHead(await readHead(store, index.sha256)) : { title: null, description: null, ogImage: null };
-  const card: Card = { title: head.title, description: head.description, image: pickImage(slug, files, head.ogImage), deployedAt };
+  const head = index
+    ? parseHead(await readHead(store, index.sha256))
+    : { title: null, description: null, ogImage: null };
+  const card: Card = {
+    title: head.title,
+    description: head.description,
+    image: pickImage(slug, files, head.ogImage),
+    deployedAt,
+  };
   // Derived from immutable inputs, so a 412 means an identical card is already stored. A failed write only costs a
   // re-derive on the next rebuild.
-  await store.putJson(cardKey(slug, deployId), JSON.stringify({ v: 1, ...card }), { ifNoneMatch: '*' }).catch((err: unknown) => {
-    console.error(`showcase: storing the card of ${slug}: ${errorLabel(err)}`);
-  });
+  await store
+    .putJson(cardKey(slug, deployId), JSON.stringify({ v: 1, ...card }), { ifNoneMatch: '*' })
+    .catch((err: unknown) => {
+      console.error(`showcase: storing the card of ${slug}: ${errorLabel(err)}`);
+    });
   return card;
 }
 
@@ -214,20 +249,27 @@ const indexJson = (showcase: Showcase): string => JSON.stringify({ v: 1, ...show
 function parseIndex(v: unknown): Showcase | null {
   if (!isObject(v) || v.v !== 1) throw new Error('malformed showcase index');
   if (v.stale === true) return null;
-  if (typeof v.builtAt !== 'string' || Number.isNaN(Date.parse(v.builtAt)) || !Array.isArray(v.sites) || v.sites.length > MAX_SITES) {
+  if (
+    typeof v.builtAt !== 'string' ||
+    Number.isNaN(Date.parse(v.builtAt)) ||
+    !Array.isArray(v.sites) ||
+    v.sites.length > MAX_SITES
+  ) {
     throw new Error('malformed showcase index');
   }
   return {
     builtAt: v.builtAt,
     sites: v.sites.map((site: unknown) => {
-      if (!isObject(site) || typeof site.slug !== 'string' || !isSiteSlug(site.slug)) throw new Error('malformed showcase entry');
+      if (!isObject(site) || typeof site.slug !== 'string' || !isSiteSlug(site.slug))
+        throw new Error('malformed showcase entry');
       return { slug: site.slug, ...parseCard(site, site.slug) };
     }),
   };
 }
 
 function parseCard(v: unknown, slug: string): Card {
-  const text = (value: unknown, max: number): value is string | null => value === null || (typeof value === 'string' && [...value].length <= max);
+  const text = (value: unknown, max: number): value is string | null =>
+    value === null || (typeof value === 'string' && [...value].length <= max);
   if (
     !isObject(v) ||
     !text(v.title, TITLE_MAX) ||

@@ -36,5 +36,9 @@ export function ownPage({ title, heading, message }: { title: string; heading: s
 export const OWN_PAGES = {
   404: ownPage({ title: 'Not found', heading: '404', message: 'Nothing lives in this corner of the attic.' }),
   405: ownPage({ title: 'Method not allowed', heading: '405', message: 'The attic only answers GET and HEAD.' }),
-  500: ownPage({ title: 'Something broke', heading: '500', message: 'Something fell off a shelf. Try again in a moment.' }),
+  500: ownPage({
+    title: 'Something broke',
+    heading: '500',
+    message: 'Something fell off a shelf. Try again in a moment.',
+  }),
 };

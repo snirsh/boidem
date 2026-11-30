@@ -18,7 +18,11 @@ describe('parseMasterKey', () => {
 
 describe('device tokens', () => {
   it('verifies a token minted with the derived device key and returns its device', () => {
-    const token = mintToken(deriveDeviceKey(master, 'laptop'), { deviceId: 'laptop', slug: 's', action: 'deploy' }, { now: NOW });
+    const token = mintToken(
+      deriveDeviceKey(master, 'laptop'),
+      { deviceId: 'laptop', slug: 's', action: 'deploy' },
+      { now: NOW },
+    );
     expect(verifyToken(token, master, { slug: 's', action: 'deploy' }, NOW)).toBe('laptop');
   });
 

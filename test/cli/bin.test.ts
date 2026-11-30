@@ -12,7 +12,9 @@ const vercel = JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')) as { 
 const bin = join(root, pkg.bin.boidem!);
 
 async function boidem(args: string[], env: Record<string, string> = {}, input?: string) {
-  const child = promisify(execFile)(process.execPath, [bin, ...args], { env: { PATH: process.env.PATH ?? '', ...env } });
+  const child = promisify(execFile)(process.execPath, [bin, ...args], {
+    env: { PATH: process.env.PATH ?? '', ...env },
+  });
   if (input !== undefined) child.child.stdin!.end(input);
   try {
     const { stdout, stderr } = await child;
@@ -48,11 +50,14 @@ describe('the built boidem binary', () => {
     }
   });
 
-  it.each([['ls'], ['rm', 'x'], ['revive', 'x'], ['visibility', 'x'], ['init'], ['device', 'add']])('%s is a stub that exits non-zero', async (...args) => {
-    const { code, stderr } = await boidem(args);
-    expect(code).toBe(1);
-    expect(stderr).toMatch(/^boidem: not yet: /);
-  });
+  it.each([['ls'], ['rm', 'x'], ['revive', 'x'], ['visibility', 'x'], ['init'], ['device', 'add']])(
+    '%s is a stub that exits non-zero',
+    async (...args) => {
+      const { code, stderr } = await boidem(args);
+      expect(code).toBe(1);
+      expect(stderr).toMatch(/^boidem: not yet: /);
+    },
+  );
 
   it('runs keygen from piped stdin and then deploys a site end to end', async () => {
     const env = { XDG_CONFIG_HOME: tempDir('bin-cfg'), BOIDEM_URL: server.origin };

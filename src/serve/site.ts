@@ -29,7 +29,13 @@ export function parseSitePath(pathname: string): SitePath {
   const segments: string[] = [];
   for (const raw of rest.at(-1) === '' ? [...rest.slice(0, -1), 'index.html'] : rest) {
     const segment = decode(raw);
-    if (segment === undefined || segment === '' || segment === '.' || segment === '..' || UNSAFE_SEGMENT.test(segment)) {
+    if (
+      segment === undefined ||
+      segment === '' ||
+      segment === '.' ||
+      segment === '..' ||
+      UNSAFE_SEGMENT.test(segment)
+    ) {
       return NOT_FOUND;
     }
     segments.push(segment);

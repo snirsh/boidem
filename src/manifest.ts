@@ -1,5 +1,13 @@
 import { createHash } from 'node:crypto';
-import { contentType, MAX_SITE_BYTES, normalizePath, pathClaims, Rejection, requireIndexHtml, type RuleCode } from './rules.js';
+import {
+  contentType,
+  MAX_SITE_BYTES,
+  normalizePath,
+  pathClaims,
+  Rejection,
+  requireIndexHtml,
+  type RuleCode,
+} from './rules.js';
 import type { ManifestFile } from './storage/store.js';
 
 export type DeployKind = 'site' | 'html';
@@ -49,7 +57,8 @@ export function validateManifest(kind: DeployKind, entries: unknown): DeployMani
     if (path === undefined) continue;
     claim(path, type);
     if (type === 'dir') continue;
-    if (typeof sha256 !== 'string' || !HEX64.test(sha256)) reject('bad-entry', 'sha256 must be 64 lowercase hex characters', raw);
+    if (typeof sha256 !== 'string' || !HEX64.test(sha256))
+      reject('bad-entry', 'sha256 must be 64 lowercase hex characters', raw);
     files.push([path, { sha256, contentType: contentType(path), size }]);
   }
   files.sort(([a], [b]) => byCodeUnit(a, b));
@@ -59,7 +68,8 @@ export function validateManifest(kind: DeployKind, entries: unknown): DeployMani
   const blobs = new Map<string, Blob>();
   for (const [path, file] of files) {
     const prior = blobs.get(file.sha256);
-    if (prior && prior.size !== file.size) reject('hash-size-conflict', `${file.sha256} is listed with two sizes`, path);
+    if (prior && prior.size !== file.size)
+      reject('hash-size-conflict', `${file.sha256} is listed with two sizes`, path);
     if (!prior) blobs.set(file.sha256, { sha256: file.sha256, size: file.size, contentType: file.contentType });
   }
   return {
@@ -73,7 +83,8 @@ export function validateManifest(kind: DeployKind, entries: unknown): DeployMani
 // Built by hand so key order is exact for any path, including integer-like ones that JS objects would reorder.
 function canonicalJson(kind: DeployKind, files: [string, ManifestFile][]): string {
   const entries = files.map(
-    ([path, f]) => `${JSON.stringify(path)}:{"contentType":${JSON.stringify(f.contentType)},"sha256":"${f.sha256}","size":${f.size}}`,
+    ([path, f]) =>
+      `${JSON.stringify(path)}:{"contentType":${JSON.stringify(f.contentType)},"sha256":"${f.sha256}","size":${f.size}}`,
   );
   return `{"files":{${entries.join(',')}},"kind":${JSON.stringify(kind)},"renderer":null}`;
 }

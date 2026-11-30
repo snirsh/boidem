@@ -34,16 +34,16 @@ browser ──> boidem.snirsh.codes/<slug>/<path> ──> Vercel Function ──
 
 ## 2. Data model (all R2 objects)
 
-| Key | Contents | Mutability |
-| --- | --- | --- |
-| `blobs/<sha256>` | file bytes, `Content-Type` set on PUT | immutable, content-addressed |
-| `deployments/<deployId>.json` | manifest: `{path: {sha256, contentType, size}}`, `kind` (`site`/`html`/`md`), `renderer` (`md@1`), `createdAt`, `deviceId` | immutable |
-| `slugs/<slug>.json` | `{current: deployId, previous: [deployId x2], visibility: public/private, listed?: bool, createdAt, lastSeen}`; a missing `listed` means listed | mutable, guarded by ETag |
-| `cards/<slug>/<deployId>.json` | `{title, description, image, deployedAt}` read from that deployment's `index.html` (section 4a) | immutable, derived |
-| `index/showcase.json` | `{builtAt, sites: [{slug, title, description, image, deployedAt}]}` for public, listed slugs, or `{stale: true}` | mutable cache, guarded by ETag |
-| `archive/slugs/<slug>.json` | the slug record at archive time plus `archivedAt` | moved in/out |
-| `devices.json` | `{deviceId: {name, createdAt, revoked}}` | mutable, guarded by ETag |
-| `stats/<yyyy-mm-dd>.json` | deploy count, bytes added | mutable, guarded by ETag |
+| Key                            | Contents                                                                                                                                        | Mutability                     |
+| ------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| `blobs/<sha256>`               | file bytes, `Content-Type` set on PUT                                                                                                           | immutable, content-addressed   |
+| `deployments/<deployId>.json`  | manifest: `{path: {sha256, contentType, size}}`, `kind` (`site`/`html`/`md`), `renderer` (`md@1`), `createdAt`, `deviceId`                      | immutable                      |
+| `slugs/<slug>.json`            | `{current: deployId, previous: [deployId x2], visibility: public/private, listed?: bool, createdAt, lastSeen}`; a missing `listed` means listed | mutable, guarded by ETag       |
+| `cards/<slug>/<deployId>.json` | `{title, description, image, deployedAt}` read from that deployment's `index.html` (section 4a)                                                 | immutable, derived             |
+| `index/showcase.json`          | `{builtAt, sites: [{slug, title, description, image, deployedAt}]}` for public, listed slugs, or `{stale: true}`                                | mutable cache, guarded by ETag |
+| `archive/slugs/<slug>.json`    | the slug record at archive time plus `archivedAt`                                                                                               | moved in/out                   |
+| `devices.json`                 | `{deviceId: {name, createdAt, revoked}}`                                                                                                        | mutable, guarded by ETag       |
+| `stats/<yyyy-mm-dd>.json`      | deploy count, bytes added                                                                                                                       | mutable, guarded by ETag       |
 
 `deployId` is the SHA-256 of the canonical manifest JSON, so an identical redeploy is a
 no-op.
@@ -78,9 +78,9 @@ presigned PUT URLs, and the server verifies afterwards.
    - paths are relative, normalized, no `..` segment, no leading `/`, no backslash, no
      NUL, no duplicates after normalization;
    - slug matches `^[a-z0-9][a-z0-9-]{0,62}$` and is not reserved (section 5).
-   The server `HEAD`s `blobs/<sha256>` for each entry and replies with the missing hashes,
-   each with a presigned PUT URL valid for 10 minutes, bound to that exact key, length,
-   and content type.
+     The server `HEAD`s `blobs/<sha256>` for each entry and replies with the missing hashes,
+     each with a presigned PUT URL valid for 10 minutes, bound to that exact key, length,
+     and content type.
 3. **Upload.** The CLI PUTs only the missing blobs to R2.
 4. **Finalize.** `POST /_b/api/deploy/finalize`. For each newly uploaded blob, the server
    streams it from R2 and recomputes SHA-256 and size. A mismatch deletes the blob and
@@ -108,6 +108,7 @@ the server with the current `md@1` renderer, so stored pages get renderer fixes 
 a redeploy.
 
 Caching:
+
 - Blobs are immutable by hash, so the instance cache and the strong `ETag: "<sha256>"`
   never need invalidation.
 - Public URLs are path-keyed, and the content behind a path changes on redeploy, so they
@@ -146,7 +147,8 @@ CSS-drawn kraft box labelled with the slug. Deployments older than cards (today'
 is republished.
 
 **Index and races.** The index is a cache; slug records stay the truth.
-- Finalize re-derives its slug's entry with a compare-and-swap: read the index (ETag), *then*
+
+- Finalize re-derives its slug's entry with a compare-and-swap: read the index (ETag), _then_
   read the slug record and card, then `PUT If-Match`. Reading the index first means any writer
   that got in between fails the `If-Match`, so an older finalize cannot overwrite a newer one.
   Up to 4 attempts, then it writes `{stale: true}` unconditionally, which is safe because the
@@ -189,14 +191,14 @@ No script, no web font, one hashed `<style>`.
 
 **Cost per request** (N = public, listed sites):
 
-| Case | Function | Class A | Class B |
-| --- | --- | --- | --- |
-| CDN hit (most traffic, `s-maxage=60`) | 0 | 0 | 0 |
-| Warm function, memo < 30 s | 1 | 0 | 0 |
-| Cold or memo expired, index fresh | 1 | 0 | 1 (index) |
-| Rebuild (missing, stale, or hourly) | 1 | 2 (LIST, PUT index) | 1 + 2N (index, records, cards) |
-| First backfill of an old deployment | +0 | +1 (PUT card) | +2 (manifest, `index.html`) |
-| Added to each finalize | 0 | 2 (card, index) | 4 (`index.html`, index, record, card) |
+| Case                                  | Function | Class A             | Class B                               |
+| ------------------------------------- | -------- | ------------------- | ------------------------------------- |
+| CDN hit (most traffic, `s-maxage=60`) | 0        | 0                   | 0                                     |
+| Warm function, memo < 30 s            | 1        | 0                   | 0                                     |
+| Cold or memo expired, index fresh     | 1        | 0                   | 1 (index)                             |
+| Rebuild (missing, stale, or hourly)   | 1        | 2 (LIST, PUT index) | 1 + 2N (index, records, cards)        |
+| First backfill of an old deployment   | +0       | +1 (PUT card)       | +2 (manifest, `index.html`)           |
+| Added to each finalize                | 0        | 2 (card, index)     | 4 (`index.html`, index, record, card) |
 
 Bound: the CDN lets through at most about one request a minute per region, about 43,000 a month
 per region, each at most one Class B. Rebuilds run at most hourly: with N = 50 that is about
@@ -285,31 +287,31 @@ Verified 2026-11-22 against [R2 pricing](https://developers.cloudflare.com/r2/pr
 [Vercel limits](https://vercel.com/docs/limits), and
 [Functions limits](https://vercel.com/docs/functions/limitations).
 
-| Resource | Free per month | 25% target |
-| --- | --- | --- |
-| R2 storage (Standard) | 10 GB-month | 2.5 GB |
-| R2 Class A (PUT, Copy, List) | 1,000,000 | 250,000 |
-| R2 Class B (GET, HEAD) | 10,000,000 | 2,500,000 |
-| R2 egress | free | n/a |
-| Vercel function invocations | 1,000,000 | 250,000 |
-| Vercel active CPU | 4 CPU-hrs | 1 CPU-hr |
-| Vercel provisioned memory | 360 GB-hrs | 90 GB-hrs |
-| Vercel Fast Data Transfer | 100 GB | 25 GB |
-| Vercel Fast Origin Transfer | 10 GB | 2.5 GB |
-| Vercel CDN requests | 1,000,000 | 250,000 |
-| WAF rate-limit allowed requests | 1,000,000 | n/a |
-| Function body / duration / memory | 4.5 MB req (20 MiB beta); 300 s; 2 GB | n/a |
+| Resource                          | Free per month                        | 25% target |
+| --------------------------------- | ------------------------------------- | ---------- |
+| R2 storage (Standard)             | 10 GB-month                           | 2.5 GB     |
+| R2 Class A (PUT, Copy, List)      | 1,000,000                             | 250,000    |
+| R2 Class B (GET, HEAD)            | 10,000,000                            | 2,500,000  |
+| R2 egress                         | free                                  | n/a        |
+| Vercel function invocations       | 1,000,000                             | 250,000    |
+| Vercel active CPU                 | 4 CPU-hrs                             | 1 CPU-hr   |
+| Vercel provisioned memory         | 360 GB-hrs                            | 90 GB-hrs  |
+| Vercel Fast Data Transfer         | 100 GB                                | 25 GB      |
+| Vercel Fast Origin Transfer       | 10 GB                                 | 2.5 GB     |
+| Vercel CDN requests               | 1,000,000                             | 250,000    |
+| WAF rate-limit allowed requests   | 1,000,000                             | n/a        |
+| Function body / duration / memory | 4.5 MB req (20 MiB beta); 300 s; 2 GB | n/a        |
 
 Watch-outs: R2 rounds usage up to the next billing unit, and R2 overage is billed, while
 Vercel Hobby pauses instead. A 412 on a conditional PUT still counts as a Class A op.
 
 Per-operation estimate (typical site: 20 files, 2 MB; redeploy changes 3 files):
 
-| Operation | Invocations | Class A | Class B | Notes |
-| --- | --- | --- | --- | --- |
-| First deploy | 2 | 22 (20 blobs, manifest, pointer) | 41 (record, 20 HEAD, 20 verify GET) | presigned PUTs skip Vercel |
-| Redeploy, 3 changed | 2 | 5 | 24 | dedupe skips 17 uploads |
-| Visit, 1 request | 1 (0 on CDN hit) | <= 1 per site per day | 1-3 (blob; record/manifest usually cached) | uncached bytes hit Fast Origin Transfer |
+| Operation           | Invocations      | Class A                          | Class B                                    | Notes                                   |
+| ------------------- | ---------------- | -------------------------------- | ------------------------------------------ | --------------------------------------- |
+| First deploy        | 2                | 22 (20 blobs, manifest, pointer) | 41 (record, 20 HEAD, 20 verify GET)        | presigned PUTs skip Vercel              |
+| Redeploy, 3 changed | 2                | 5                                | 24                                         | dedupe skips 17 uploads                 |
+| Visit, 1 request    | 1 (0 on CDN hit) | <= 1 per site per day            | 1-3 (blob; record/manifest usually cached) | uncached bytes hit Fast Origin Transfer |
 
 Headroom at the 25% target: about 11,000 first deploys/month on Class A; about
 250,000 uncached site requests/month on invocations (the binding limit with CDN

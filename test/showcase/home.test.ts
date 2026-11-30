@@ -9,15 +9,25 @@ import { listen } from '../serve/http.js';
 
 const HTML = 'text/html; charset=utf-8';
 const NOW = Date.UTC(2026, 10, 23, 12);
-const HOME_CSP = /^default-src 'none'; style-src '(sha256-[A-Za-z0-9+/]+={0,2})'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'$/;
+const HOME_CSP =
+  /^default-src 'none'; style-src '(sha256-[A-Za-z0-9+/]+={0,2})'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'$/;
 const HOSTILE_TITLE = '"><script>alert(1)</script>';
-const HOSTILE_DESCRIPTION = "<img src=x onerror=alert(1)> ' \" & javascript:alert(2)";
-const page = (head: string) => ({ body: `<!doctype html><html><head>${head}</head><body></body></html>\n`, contentType: HTML });
+const HOSTILE_DESCRIPTION = '<img src=x onerror=alert(1)> \' " & javascript:alert(2)';
+const page = (head: string) => ({
+  body: `<!doctype html><html><head>${head}</head><body></body></html>\n`,
+  contentType: HTML,
+});
 const png = { body: 'png-bytes', contentType: 'image/png' };
 
 const SEED = {
-  ...site('shot', { 'index.html': page('<title>With a shot</title><meta property="og:image" content="img/og.png">'), 'img/og.png': png }),
-  ...site('still', { 'index.html': page('<title>With a still</title><meta name="description" content="Has still.webp">'), 'still.webp': { body: 'webp', contentType: 'image/webp' } }),
+  ...site('shot', {
+    'index.html': page('<title>With a shot</title><meta property="og:image" content="img/og.png">'),
+    'img/og.png': png,
+  }),
+  ...site('still', {
+    'index.html': page('<title>With a still</title><meta name="description" content="Has still.webp">'),
+    'still.webp': { body: 'webp', contentType: 'image/webp' },
+  }),
   ...site('plain', { 'index.html': page('') }),
   ...site('secret', { 'index.html': page('<title>Private diary</title>'), 'still.png': png }, 'private'),
   ...site('quiet', { 'index.html': page('<title>Unlisted thing</title>') }, 'public', { listed: false }),
@@ -28,8 +38,12 @@ const SEED = {
     ),
     'x.png': png,
   }),
-  ...site('sneaky', { 'index.html': page('<title>Sneaky</title><meta property="og:image" content="//evil.example/x.png">') }),
-  ...site('climber', { 'index.html': page('<title>Climber</title><meta property="og:image" content="../shot/img/og.png">') }),
+  ...site('sneaky', {
+    'index.html': page('<title>Sneaky</title><meta property="og:image" content="//evil.example/x.png">'),
+  }),
+  ...site('climber', {
+    'index.html': page('<title>Climber</title><meta property="og:image" content="../shot/img/og.png">'),
+  }),
 };
 
 async function get(store: ObjectStore | null, method = 'GET') {
@@ -39,13 +53,18 @@ async function get(store: ObjectStore | null, method = 'GET') {
 
 const imgs = (html: string) => [...html.matchAll(/<img\b[^>]*>/g)].map(([tag]) => tag);
 const attr = (tag: string, name: string) => new RegExp(`\\b${name}="([^"]*)"`).exec(tag)?.[1];
-const headings = (html: string) => [...html.matchAll(/<h2><a href="([^"]*)">([^<]*)<\/a><\/h2>/g)].map(([, href, text]) => ({ href, text }));
+const headings = (html: string) =>
+  [...html.matchAll(/<h2><a href="([^"]*)">([^<]*)<\/a><\/h2>/g)].map(([, href, text]) => ({ href, text }));
 
 describe('GET /', () => {
   it('shows every public, listed site and no private or unlisted one', async () => {
     const { status, html } = await get(memoryStore(SEED));
     expect(status).toBe(200);
-    expect(headings(html).map((h) => h.href).sort()).toStrictEqual(['/climber/', '/evil/', '/plain/', '/shot/', '/sneaky/', '/still/']);
+    expect(
+      headings(html)
+        .map((h) => h.href)
+        .sort(),
+    ).toStrictEqual(['/climber/', '/evil/', '/plain/', '/shot/', '/sneaky/', '/still/']);
     for (const hidden of ['secret', 'Private diary', 'quiet', 'Unlisted thing']) expect(html).not.toContain(hidden);
   });
 
@@ -66,11 +85,44 @@ describe('GET /', () => {
     const { html } = await get(memoryStore(SEED));
     const tags = [...html.matchAll(/<([a-z][a-z0-9]*)\b[^>]*>/gi)].map((m) => m[0]);
     const names = new Set(tags.map((tag) => /^<([a-z0-9]+)/i.exec(tag)![1]!.toLowerCase()));
-    expect([...names].filter((n) => !['html', 'head', 'meta', 'title', 'link', 'style', 'body', 'header', 'span', 'svg', 'rect', 'path', 'main', 'h1', 'p', 'ul', 'li', 'h2', 'a', 'div', 'img', 'footer'].includes(n))).toStrictEqual([]);
+    expect(
+      [...names].filter(
+        (n) =>
+          ![
+            'html',
+            'head',
+            'meta',
+            'title',
+            'link',
+            'style',
+            'body',
+            'header',
+            'span',
+            'svg',
+            'rect',
+            'path',
+            'main',
+            'h1',
+            'p',
+            'ul',
+            'li',
+            'h2',
+            'a',
+            'div',
+            'img',
+            'footer',
+          ].includes(n),
+      ),
+    ).toStrictEqual([]);
     for (const tag of tags) expect(tag).not.toMatch(/\son[a-z]+=|\sstyle=/i);
     expect(html).not.toMatch(/url\(|@import/i);
     for (const [, url = ''] of html.matchAll(/\b(?:href|src)="([^"]*)"/g)) {
-      expect(url === 'https://snirsh.codes' || url === '/favicon.svg' || /^\/[a-z0-9][a-z0-9-]*\/[^/]/.test(url) || /^\/[a-z0-9][a-z0-9-]*\/$/.test(url)).toBe(true);
+      expect(
+        url === 'https://snirsh.codes' ||
+          url === '/favicon.svg' ||
+          /^\/[a-z0-9][a-z0-9-]*\/[^/]/.test(url) ||
+          /^\/[a-z0-9][a-z0-9-]*\/$/.test(url),
+      ).toBe(true);
     }
   });
 
@@ -78,7 +130,9 @@ describe('GET /', () => {
     const { html } = await get(memoryStore(SEED));
     const evil = headings(html).find((h) => h.href === '/evil/');
     expect(evil?.text).toBe('&#34;&#62;&#60;script&#62;alert(1)&#60;/script&#62;');
-    expect(html).toContain('<p class="desc">&#60;img src=x onerror=alert(1)&#62; &#39; &#34; &#38; javascript:alert(2)</p>');
+    expect(html).toContain(
+      '<p class="desc">&#60;img src=x onerror=alert(1)&#62; &#39; &#34; &#38; javascript:alert(2)</p>',
+    );
   });
 
   it('loads card images only as same-site files under their own slug, sized, the first eager and the rest lazy', async () => {
@@ -94,7 +148,9 @@ describe('GET /', () => {
 
   it('draws decorative fallback art, hidden from assistive tech, for sites without an image', async () => {
     const { html } = await get(memoryStore(SEED));
-    const arts = [...html.matchAll(/<div class="shot art v\d" aria-hidden="true">.*?<span class="label">([^<]*)<\/span>/g)].map((m) => m[1]);
+    const arts = [
+      ...html.matchAll(/<div class="shot art v\d" aria-hidden="true">.*?<span class="label">([^<]*)<\/span>/g),
+    ].map((m) => m[1]);
     expect(arts.sort()).toStrictEqual(['climber', 'evil', 'plain', 'sneaky']);
   });
 
@@ -102,7 +158,11 @@ describe('GET /', () => {
     const store = memoryStore(SEED);
     const { html } = await get(store);
     for (const src of imgs(html).map((t) => attr(t, 'src')!)) {
-      const res = await handleSiteRequest(new Request(`https://boidem.snirsh.codes${src}`), src, createSiteStore(store));
+      const res = await handleSiteRequest(
+        new Request(`https://boidem.snirsh.codes${src}`),
+        src,
+        createSiteStore(store),
+      );
       expect(res.status).toBe(200);
       for (const [name, value] of Object.entries(SITE_SECURITY)) expect(res.headers.get(name)).toBe(value);
     }
@@ -112,7 +172,9 @@ describe('GET /', () => {
     const { html } = await get(memoryStore(SEED));
     expect(headings(html)).toContainEqual({ href: '/plain/', text: 'plain' });
     expect(html.match(/<h1>/g)).toHaveLength(1);
-    expect(html).toContain('<footer><div class="wrap">made by <a href="https://snirsh.codes">Snir Sharristh</a></div></footer>');
+    expect(html).toContain(
+      '<footer><div class="wrap">made by <a href="https://snirsh.codes">Snir Sharristh</a></div></footer>',
+    );
   });
 
   it('shows a calm empty state with no list when nothing is public', async () => {
@@ -145,16 +207,32 @@ describe('GET /', () => {
   it('serves its icon as a script-free SVG under the home CSP, and treats any other path as the home page', async () => {
     const handle = homeHandler(memoryStore(SEED), { now: () => NOW });
     const icon = await handle(new Request('https://boidem.snirsh.codes/'), '/favicon.svg');
-    expect([icon.status, icon.headers.get('content-type'), icon.headers.get('content-security-policy')]).toEqual([200, 'image/svg+xml', expect.stringMatching(HOME_CSP)]);
-    expect(await icon.text()).toMatch(/^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 32 32">(<rect [^>]*\/>|<path [^>]*\/>)+<\/svg>\n$/);
+    expect([icon.status, icon.headers.get('content-type'), icon.headers.get('content-security-policy')]).toEqual([
+      200,
+      'image/svg+xml',
+      expect.stringMatching(HOME_CSP),
+    ]);
+    expect(await icon.text()).toMatch(
+      /^<svg xmlns="http:\/\/www.w3.org\/2000\/svg" viewBox="0 0 32 32">(<rect [^>]*\/>|<path [^>]*\/>)+<\/svg>\n$/,
+    );
   });
 
   it('answers HEAD with headers only and other methods with a 405', async () => {
     const head = await get(memoryStore(SEED), 'HEAD');
-    expect([head.status, head.html, head.headers.get('content-security-policy')]).toEqual([200, '', expect.stringMatching(HOME_CSP)]);
+    expect([head.status, head.html, head.headers.get('content-security-policy')]).toEqual([
+      200,
+      '',
+      expect.stringMatching(HOME_CSP),
+    ]);
     const post = await get(memoryStore(SEED), 'POST');
-    expect([post.status, post.headers.get('allow'), post.headers.get('cache-control')]).toStrictEqual([405, 'GET, HEAD', 'no-store']);
-    expect(post.headers.get('content-security-policy')).toMatch(/^default-src 'none'; style-src 'sha256-[^']+'; frame-ancestors 'none'$/);
+    expect([post.status, post.headers.get('allow'), post.headers.get('cache-control')]).toStrictEqual([
+      405,
+      'GET, HEAD',
+      'no-store',
+    ]);
+    expect(post.headers.get('content-security-policy')).toMatch(
+      /^default-src 'none'; style-src 'sha256-[^']+'; frame-ancestors 'none'$/,
+    );
   });
 });
 
@@ -172,7 +250,9 @@ describe('api/home', () => {
       const url = new URL(input);
       if (url.searchParams.get('list-type') === '2') {
         const keys = await store.list(url.searchParams.get('prefix') ?? '');
-        return new Response(`<ListBucketResult>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join('')}</ListBucketResult>`);
+        return new Response(
+          `<ListBucketResult>${keys.map((k) => `<Contents><Key>${k}</Key></Contents>`).join('')}</ListBucketResult>`,
+        );
       }
       const key = decodeURIComponent(url.pathname.slice(BUCKET_PREFIX.length));
       if (init?.method === 'PUT') {

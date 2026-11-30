@@ -1,6 +1,14 @@
 import { ACTIONS, MAX_TOKEN_SECONDS, mintToken } from '../auth/token.js';
 import { MAX_BODY_BYTES } from '../deploy.js';
-import { type Device, isSafeTransport, loadDevice, readSites, rememberDeploy, resolveOrigin, siteKey } from './config.js';
+import {
+  type Device,
+  isSafeTransport,
+  loadDevice,
+  readSites,
+  rememberDeploy,
+  resolveOrigin,
+  siteKey,
+} from './config.js';
 import { CliError, type Io } from './io.js';
 import { chooseSlug, type Packed, pack, resolveInput } from './pack.js';
 
@@ -35,7 +43,13 @@ export async function deploy(io: Io, opts: DeployOptions): Promise<void> {
   const post = poster(io.fetch, origin, device, slug);
   const manifest = { slug, kind: packed.kind, files: packed.files };
 
-  const proposed = await post(PROPOSE, { ...manifest, tarSha256: packed.tarSha256, replace, visibility: opts.visibility, listed: opts.listed });
+  const proposed = await post(PROPOSE, {
+    ...manifest,
+    tarSha256: packed.tarSha256,
+    replace,
+    visibility: opts.visibility,
+    listed: opts.listed,
+  });
   if (proposed.status !== 200) throw apiError(proposed, slug);
   if (proposed.json.unchanged === true) {
     await rememberDeploy(io.env, key, packed.manifest.deployId);
@@ -50,16 +64,24 @@ export async function deploy(io: Io, opts: DeployOptions): Promise<void> {
   await rememberDeploy(io.env, key, packed.manifest.deployId);
   const bytes = uploads.reduce((sum, u) => sum + packed.blobs.get(u.sha256)!.length, 0);
   const total = packed.files.length;
-  io.stdout.write(`uploaded ${uploads.length} of ${total} files (${bytes} bytes), ${total - uploads.length} deduped\n${urlOf(finalized)}\n`);
+  io.stdout.write(
+    `uploaded ${uploads.length} of ${total} files (${bytes} bytes), ${total - uploads.length} deduped\n${urlOf(finalized)}\n`,
+  );
 }
 
 function poster(fetchImpl: typeof fetch, origin: string, device: Device, slug: string) {
   return async (path: string, body: Record<string, unknown>): Promise<Reply> => {
     const json = JSON.stringify(body);
     if (Buffer.byteLength(json) > MAX_BODY_BYTES) {
-      throw new CliError(`the manifest is ${Buffer.byteLength(json)} bytes, over the server's ${MAX_BODY_BYTES}-byte request limit; deploy fewer files`);
+      throw new CliError(
+        `the manifest is ${Buffer.byteLength(json)} bytes, over the server's ${MAX_BODY_BYTES}-byte request limit; deploy fewer files`,
+      );
     }
-    const token = mintToken(device.deviceKey, { deviceId: device.deviceId, slug, action: ACTIONS.deploy }, { ttlSeconds: MAX_TOKEN_SECONDS });
+    const token = mintToken(
+      device.deviceKey,
+      { deviceId: device.deviceId, slug, action: ACTIONS.deploy },
+      { ttlSeconds: MAX_TOKEN_SECONDS },
+    );
     let res: Response;
     try {
       res = await fetchImpl(`${origin}${path}`, {
@@ -86,7 +108,10 @@ function apiError({ status, json }: Reply, slug: string): CliError {
         `To overwrite it, pass --replace ${json.current} (or --force).`,
     );
   }
-  const reason = typeof json.reason === 'string' ? ` (${json.reason}${typeof json.entry === 'string' ? `: ${json.entry}` : ''})` : '';
+  const reason =
+    typeof json.reason === 'string'
+      ? ` (${json.reason}${typeof json.entry === 'string' ? `: ${json.entry}` : ''})`
+      : '';
   return new CliError(`deploy failed: ${status} ${String(json.error ?? 'unknown error')}${reason}`);
 }
 
@@ -99,13 +124,18 @@ function parseUploads(value: unknown, packed: Packed): Upload[] {
   if (!Array.isArray(value)) throw new CliError('the server returned no upload list');
   return value.map((item: unknown): Upload => {
     const { sha256, url, headers } = (item ?? {}) as Record<string, unknown>;
-    if (typeof sha256 !== 'string' || !packed.blobs.has(sha256)) throw new CliError('the server asked for a blob this deploy does not have');
+    if (typeof sha256 !== 'string' || !packed.blobs.has(sha256))
+      throw new CliError('the server asked for a blob this deploy does not have');
     let parsed: URL | null = null;
     try {
       parsed = typeof url === 'string' ? new URL(url) : null;
     } catch {}
     if (!parsed || !isSafeTransport(parsed)) throw new CliError('the server returned an upload URL that is not https');
-    if (typeof headers !== 'object' || headers === null || !Object.values(headers).every((v) => typeof v === 'string')) {
+    if (
+      typeof headers !== 'object' ||
+      headers === null ||
+      !Object.values(headers).every((v) => typeof v === 'string')
+    ) {
       throw new CliError('the server returned malformed upload headers');
     }
     return { sha256, url: parsed.href, headers: headers as Record<string, string> };

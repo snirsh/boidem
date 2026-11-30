@@ -56,15 +56,21 @@ describe('boidem pages on site routes', () => {
 describe('boidem pages on /_b', () => {
   const methods = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'] as const;
 
-  it.each(methods)('%s gets an HTML 404 with the credit, the app headers, and a CSP that allows only its stylesheet', async (method) => {
-    const res = reserved[method](new Request('https://p.example/_b/x', { method }));
-    const html = await res.text();
-    expect(res.status).toBe(404);
-    const { 'content-security-policy': _, ...rest } = APP_SECURITY;
-    expect(pick(res.headers, ['content-type', ...Object.keys(rest)])).toStrictEqual({ 'content-type': HTML_TYPE, ...rest });
-    expectOwnPage(html);
-    expectAppPageCsp(res.headers.get('content-security-policy'), html);
-  });
+  it.each(methods)(
+    '%s gets an HTML 404 with the credit, the app headers, and a CSP that allows only its stylesheet',
+    async (method) => {
+      const res = reserved[method](new Request('https://p.example/_b/x', { method }));
+      const html = await res.text();
+      expect(res.status).toBe(404);
+      const { 'content-security-policy': _, ...rest } = APP_SECURITY;
+      expect(pick(res.headers, ['content-type', ...Object.keys(rest)])).toStrictEqual({
+        'content-type': HTML_TYPE,
+        ...rest,
+      });
+      expectOwnPage(html);
+      expectAppPageCsp(res.headers.get('content-security-policy'), html);
+    },
+  );
 
   it('sends no body for HEAD', async () => {
     const res = reserved.HEAD(new Request('https://p.example/_b/x', { method: 'HEAD' }));

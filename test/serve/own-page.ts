@@ -36,7 +36,9 @@ export function expectAppPageCsp(csp: string | null | undefined, html: string): 
   expect(hash).toBe(`sha256-${createHash('sha256').update(styleOf(html)).digest('base64')}`);
 }
 
-const NON_UTF8 = new Uint8Array([0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0xe2, 0x82, 0x0a, 0x3c, 0x2f, 0x62, 0x6f, 0x64, 0x79, 0x3e]);
+const NON_UTF8 = new Uint8Array([
+  0xff, 0xfe, 0x00, 0x80, 0xc3, 0x28, 0xe2, 0x82, 0x0a, 0x3c, 0x2f, 0x62, 0x6f, 0x64, 0x79, 0x3e,
+]);
 export const USER_FILES: Record<string, FixtureFile> = {
   'index.html': { body: '<!doctype html><html><body><h1>mine</h1></body></html>\n', contentType: HTML_TYPE },
   'bare.html': { body: '<!doctype html><title>no body close</title><p>hi', contentType: HTML_TYPE },
@@ -44,7 +46,10 @@ export const USER_FILES: Record<string, FixtureFile> = {
     body: '<!doctype html><body><main>x</main><footer>made by someone else</footer></body>\n',
     contentType: HTML_TYPE,
   },
-  'style.css': { body: 'footer { display: none }\nbody::after { content: "x" }\n', contentType: 'text/css; charset=utf-8' },
+  'style.css': {
+    body: 'footer { display: none }\nbody::after { content: "x" }\n',
+    contentType: 'text/css; charset=utf-8',
+  },
   'blob.bin': { body: NON_UTF8, contentType: 'application/octet-stream' },
 };
 
