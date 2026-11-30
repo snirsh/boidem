@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  // examples/ holds standalone demo pages that are served as-is, not part of the package.
+  "ignorePatterns": ["examples/"],
+  "rules": {
+    // Path validation and text sanitising match control characters on purpose
+    // (src/rules.ts, src/serve/site.ts, src/showcase/card.ts).
+    "no-control-regex": "off"
+  }
+}

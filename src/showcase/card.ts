@@ -82,7 +82,7 @@ function scanTag(html: string, from: number): number {
 
 function attributes(source: string): Map<string, string> {
   const attrs = new Map<string, string>();
-  const pattern = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s>]+)))?/g;
+  const pattern = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"?|'([^']*)'?|([^\s>]+)))?/g;
   for (const [, name = '', double, single, bare] of source.matchAll(pattern)) {
     const key = name.toLowerCase();
     if (!attrs.has(key)) attrs.set(key, (double ?? single ?? bare ?? '').slice(0, MAX_ATTRIBUTE));

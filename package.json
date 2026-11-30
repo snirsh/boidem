@@ -7,12 +7,14 @@
   },
   "scripts": {
     "build:cli": "rm -rf dist/cli && tsc -p tsconfig.cli.json && chmod +x dist/cli/cli/bin.js",
+    "lint": "oxlint",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
     "@types/node": "^26.6.10",
     "@vercel/routing-utils": "6.6.1",
+    "oxlint": "1.95.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   },
