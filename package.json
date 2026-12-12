@@ -16,7 +16,7 @@
   "devDependencies": {
     "@types/node": "^26.6.10",
     "@vercel/routing-utils": "6.6.1",
-    "oxfmt": "0.80.0",
+    "oxfmt": "0.82.0",
     "oxlint": "1.96.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"
