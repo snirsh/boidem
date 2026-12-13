@@ -59,8 +59,10 @@ async function resolve(request: Request, rawTarget: string, store: SiteStore | n
     if (!record || record.visibility === 'private') return NOT_FOUND;
     const manifest = await store.getManifest(record.current);
     if (!manifest) throw new Error(`deployment ${record.current} of ${target.slug} is missing`);
-    const file = manifest.files.get(target.path);
-    if (!file) return NOT_FOUND;
+    const stored = manifest.files.get(target.path);
+    if (!stored) return NOT_FOUND;
+    // Manifests keep .mp3 as application/octet-stream: the type is hashed into deployIds that installed CLIs compute.
+    const file = /\.mp3$/i.test(target.path) ? { ...stored, contentType: 'audio/mpeg' } : stored;
     if (matches(request.headers.get('if-none-match'), etag(file))) return { kind: 'not-modified', file };
     if (request.method === 'HEAD') return { kind: 'file', file, body: null };
     const blob = await store.getBlob(file.sha256);

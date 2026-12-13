@@ -112,7 +112,8 @@ Caching:
 - Blobs are immutable by hash, so the instance cache never needs invalidation. The strong
   `ETag: "<sha256>.<first 8 hex of sha256(content type)>"` also covers the content type,
   because a 304 cannot change the type a browser has cached. A redeploy that maps an
-  extension to a new type gets a new ETag even when the bytes are the same.
+  extension to a new type gets a new ETag even when the bytes are the same. The ETag uses the
+  served type, so an `.mp3` is hashed with `audio/mpeg`.
 - Public URLs are path-keyed, and the content behind a path changes on redeploy, so they
   can't be `immutable`. Use `Cache-Control: public, max-age=0, must-revalidate,
   s-maxage=60`: CDN hits cost no function call or origin transfer, browser revalidation
@@ -133,11 +134,16 @@ Referrer-Policy: no-referrer
 The content type comes from the file extension (`contentType` in `src/rules.ts`), computed
 by the server when it validates the manifest. The client never sends it. PDFs get the same
 headers as every other file. A top-level PDF under this sandbox renders in Chrome's viewer,
-and the viewer's download button works. An `.mp3` file is `audio/mpeg` with
-`Content-Disposition: attachment`. A sandboxed page has an opaque origin, so the browser
-ignores `<a download>` on its links and navigates instead. A sandboxed media document then
-fails to load its own file. With `attachment`, that navigation becomes a download, and
-`<audio>` still plays the file.
+and the viewer's download button works.
+
+An `.mp3` file is served as `audio/mpeg` with `Content-Disposition: attachment`. The site
+handler sets that type from the request path. The manifest keeps `.mp3` as
+`application/octet-stream`, because the content type is hashed into the deployId, and
+installed CLIs compute the deployId with the older table. Sites deployed before the change
+get the new type with no redeploy. A sandboxed page has an opaque origin, so the browser
+ignores `<a download>` on its links and navigates instead. In Chrome, a sandboxed media
+document then fails to load its own file. With `attachment`, that navigation becomes a
+download, and `<audio>` still plays the file.
 
 ## 4a. Showcase (`/`)
 

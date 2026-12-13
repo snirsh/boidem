@@ -26,7 +26,6 @@ const CONTENT_TYPES = new Map([
   ['woff', 'font/woff'],
   ['woff2', 'font/woff2'],
   ['pdf', 'application/pdf'],
-  ['mp3', 'audio/mpeg'],
 ]);
 
 export class Rejection<C extends string = RuleCode> extends Error {
