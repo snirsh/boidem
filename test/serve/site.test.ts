@@ -250,17 +250,36 @@ describe('conditional requests and HEAD', () => {
     },
   );
 
-  it('serves the file again when a redeploy keeps its bytes but changes its content type', async () => {
+  it('serves an .mp3 stored as application/octet-stream as an audio/mpeg download, and revalidates on that type', async () => {
     const song = 'ID3 same bytes';
-    const before = serve(memoryStore(site('m', { 'a.mp3': { body: song, contentType: 'application/octet-stream' } })));
-    const cached = (await before.request('/m/a.mp3')).headers.get('etag') ?? '';
-    const after = serve(memoryStore(site('m', { 'a.mp3': { body: song, contentType: 'audio/mpeg' } })));
-    const res = await after.request('/m/a.mp3', { headers: { 'if-none-match': cached } });
-    expect(res.status).toBe(200);
-    expect(pick(res.headers, ['content-type', 'content-disposition'])).toStrictEqual({
+    const { request } = serve(
+      memoryStore(site('m', { 'a/Song.MP3': { body: song, contentType: 'application/octet-stream' } })),
+    );
+    const served = ['content-type', 'content-disposition', 'etag'];
+    const audio = {
       'content-type': 'audio/mpeg',
       'content-disposition': 'attachment',
-    });
+      etag: etagOf(song, 'audio/mpeg'),
+    };
+    const get = await request('/m/a/Song.MP3');
+    expect(pick(get.headers, served)).toStrictEqual(audio);
+    expect(await get.text()).toBe(song);
+    expect(pick((await request('/m/a/Song.MP3', { method: 'HEAD' })).headers, served)).toStrictEqual(audio);
+    for (const stale of [`"${sha256(song)}"`, etagOf(song, 'application/octet-stream')]) {
+      expect((await request('/m/a/Song.MP3', { headers: { 'if-none-match': stale } })).status).toBe(200);
+    }
+    const fresh = await request('/m/a/Song.MP3', { headers: { 'if-none-match': audio.etag } });
+    expect([fresh.status, fresh.headers.get('etag')]).toStrictEqual([304, audio.etag]);
+    expect(pick(fresh.headers, Object.keys(SITE_SECURITY))).toStrictEqual(SITE_SECURITY);
+  });
+
+  it('serves the file again when a redeploy keeps its bytes but changes its content type', async () => {
+    const body = 'same bytes';
+    const before = serve(memoryStore(site('t', { 'a.txt': { body, contentType: 'application/octet-stream' } })));
+    const cached = (await before.request('/t/a.txt')).headers.get('etag') ?? '';
+    const after = serve(memoryStore(site('t', { 'a.txt': { body, contentType: 'text/plain; charset=utf-8' } })));
+    const res = await after.request('/t/a.txt', { headers: { 'if-none-match': cached } });
+    expect([res.status, res.headers.get('content-type')]).toStrictEqual([200, 'text/plain; charset=utf-8']);
   });
 
   it('serves the file when If-None-Match names another version', async () => {

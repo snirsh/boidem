@@ -27,6 +27,22 @@ describe('validateManifest', () => {
     );
   });
 
+  it('stores .mp3 as application/octet-stream, so deployIds match the ones installed CLIs compute', () => {
+    const files = [
+      { path: 'index.html', type: 'file', size: 4, sha256: h('html') },
+      { path: 'audio/Song.MP3', type: 'file', size: 3, sha256: h('mp3') },
+    ];
+    const canonical = JSON.stringify({
+      files: {
+        'audio/Song.MP3': { contentType: 'application/octet-stream', sha256: h('mp3'), size: 3 },
+        'index.html': { contentType: 'text/html; charset=utf-8', sha256: h('html'), size: 4 },
+      },
+      kind: 'site',
+      renderer: null,
+    });
+    expect(validateManifest('site', files).deployId).toBe(h(canonical));
+  });
+
   it('writes a deployment record that the site store parses back', () => {
     const manifest = validateManifest('site', entries);
     const parsed = parseManifest(JSON.parse(deploymentJson(manifest, '2026-11-22T00:00:00.000Z', 'laptop')));
