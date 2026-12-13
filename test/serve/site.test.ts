@@ -136,11 +136,12 @@ describe('security headers', () => {
     });
   });
 
-  it('sandboxes without same-origin and without letting popups escape', async () => {
-    const csp = (await serve().request('/s/')).headers.get('content-security-policy') ?? '';
-    expect(csp.split(/\s+/)).toContain('sandbox');
-    expect(csp).not.toContain('allow-same-origin');
-    expect(csp).not.toContain('allow-popups-to-escape-sandbox');
+  it('sandboxes without same-origin, and lets downloads and popups out', async () => {
+    const tokens = ((await serve().request('/s/')).headers.get('content-security-policy') ?? '').split(/\s+/);
+    expect(tokens).toContain('sandbox');
+    expect(tokens).not.toContain('allow-same-origin');
+    expect(tokens).toContain('allow-downloads');
+    expect(tokens).toContain('allow-popups-to-escape-sandbox');
   });
 });
 

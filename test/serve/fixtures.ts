@@ -6,7 +6,8 @@ export type FixtureFile = { body: string | Uint8Array<ArrayBuffer>; contentType:
 export const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
 export const SITE_SECURITY = {
-  'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals',
+  'content-security-policy':
+    'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-popups-to-escape-sandbox',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };
