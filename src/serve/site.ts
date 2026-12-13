@@ -84,8 +84,9 @@ function render(outcome: Outcome): Response {
         etag: etag(file),
         'content-length': String(file.size),
       };
-      // A sandboxed page is an opaque origin, so browsers ignore <a download> on its links and navigate instead, and a
-      // sandboxed media document cannot load its own file. attachment makes that navigation a download; <audio> ignores it.
+      // A sandboxed page is an opaque origin, so browsers ignore <a download> on its links and navigate instead, and in
+      // Chrome a sandboxed media document cannot load its own file. attachment makes that navigation a download;
+      // <audio> ignores it.
       if (file.contentType === 'audio/mpeg') headers['content-disposition'] = 'attachment';
       return siteResponse(200, 'public', headers, body);
     }

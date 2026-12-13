@@ -229,9 +229,10 @@ per region, each at most one Class B. Rebuilds run at most hourly: with N = 50 t
   stops Chrome from showing a PDF opened with `target="_blank"`. Escaping does not
   weaken isolation. A top-level site document can already navigate itself to any URL,
   and the new document gets only the headers of its own response. Every site response
-  carries the sandbox, so a site file in a popup is sandboxed by its own response. The
-  popup's opener is an opaque origin, so it cannot script a same-origin popup. Navigations
-  that it starts are cross-site, so they carry no `SameSite=Strict` cookie.
+  carries the sandbox, so a site file in a popup is sandboxed by its own response. A popup
+  that loads no URL (`about:blank`, `javascript:`, `blob:`) keeps the site's opaque origin.
+  The opener cannot script a popup on the boidem origin. Navigations that the opener starts
+  are cross-site, so they carry no `SameSite=Strict` cookie.
 - Cookie `Path=/_b/` keeps the session cookie off site requests, but it is **not** a
   security boundary against same-origin JS. The sandbox is the boundary.
 - The sandbox only protects responses that carry it. A site byte served by any route
