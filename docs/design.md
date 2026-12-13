@@ -109,8 +109,11 @@ a redeploy.
 
 Caching:
 
-- Blobs are immutable by hash, so the instance cache and the strong `ETag: "<sha256>"`
-  never need invalidation.
+- Blobs are immutable by hash, so the instance cache never needs invalidation. The strong
+  `ETag: "<sha256>.<first 8 hex of sha256(content type)>"` also covers the content type,
+  because a 304 cannot change the type a browser has cached. A redeploy that maps an
+  extension to a new type gets a new ETag even when the bytes are the same. The ETag uses the
+  served type, so an `.mp3` is hashed with `audio/mpeg`.
 - Public URLs are path-keyed, and the content behind a path changes on redeploy, so they
   can't be `immutable`. Use `Cache-Control: public, max-age=0, must-revalidate,
   s-maxage=60`: CDN hits cost no function call or origin transfer, browser revalidation
@@ -121,11 +124,26 @@ Headers on **every** response from site routes, including 404, 401 and errors:
 
 ```
 Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals
+  allow-downloads allow-popups-to-escape-sandbox
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 ```
 
 `/_b/*` app pages get a strict CSP with `frame-ancestors 'none'` instead.
+
+The content type comes from the file extension (`contentType` in `src/rules.ts`), computed
+by the server when it validates the manifest. The client never sends it. PDFs get the same
+headers as every other file. A top-level PDF under this sandbox renders in Chrome's viewer,
+and the viewer's download button works.
+
+An `.mp3` file is served as `audio/mpeg` with `Content-Disposition: attachment`. The site
+handler sets that type from the request path. The manifest keeps `.mp3` as
+`application/octet-stream`, because the content type is hashed into the deployId, and
+installed CLIs compute the deployId with the older table. Sites deployed before the change
+get the new type with no redeploy. A sandboxed page has an opaque origin, so the browser
+ignores `<a download>` on its links and navigates instead. In Chrome, a sandboxed media
+document then fails to load its own file. With `attachment`, that navigation becomes a
+download, and `<audio>` still plays the file.
 
 ## 4a. Showcase (`/`)
 
@@ -214,8 +232,15 @@ per region, each at most one Class B. Rebuilds run at most hourly: with N = 50 t
 - The CSP `sandbox` without `allow-same-origin` gives every site document an opaque
   origin. `document.cookie` and storage throw, and its requests to `/_b/api` are
   cross-origin: CORS blocks reading responses, `Origin: null` is rejected on every
-  mutating endpoint, and `SameSite=Strict` cookies are not attached. Popups inherit the
-  sandbox (no `allow-popups-to-escape-sandbox`).
+  mutating endpoint, and `SameSite=Strict` cookies are not attached.
+- Popups escape the sandbox (`allow-popups-to-escape-sandbox`). An inherited sandbox
+  stops Chrome from showing a PDF opened with `target="_blank"`. Escaping does not
+  weaken isolation. A top-level site document can already navigate itself to any URL,
+  and the new document gets only the headers of its own response. Every site response
+  carries the sandbox, so a site file in a popup is sandboxed by its own response. A popup
+  that loads no URL (`about:blank`, `javascript:`, `blob:`) keeps the site's opaque origin.
+  The opener cannot script a popup on the boidem origin. Navigations that the opener starts
+  are cross-site, so they carry no `SameSite=Strict` cookie.
 - Cookie `Path=/_b/` keeps the session cookie off site requests, but it is **not** a
   security boundary against same-origin JS. The sandbox is the boundary.
 - The sandbox only protects responses that carry it. A site byte served by any route

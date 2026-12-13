@@ -11,7 +11,8 @@ const CACHE_CONTROL: Record<CachePolicy, string> = {
   none: 'no-store',
 };
 const SITE_SECURITY = {
-  'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals',
+  'content-security-policy':
+    'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-popups-to-escape-sandbox',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };

@@ -375,6 +375,43 @@ describe('finalize', () => {
     expect(readJson(store, 'stats/total.json')).toStrictEqual({ bytes: Buffer.byteLength(INDEX) + 3 });
   });
 
+  it('serves every deployed file type under the sandbox, with the type taken from the path alone', async () => {
+    const { deps, store } = setup();
+    const evil = '<!doctype html><script>parent.document.cookie</script>';
+    const deployed = {
+      'index.html': INDEX,
+      'song.mp3': 'ID3 not really audio',
+      'doc.pdf': '%PDF-1.4\n',
+      'evil.pdf': evil,
+      'img.svg': `<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`,
+      'app.js': 'document.cookie',
+    };
+    expect((await deploy(deps, 's', deployed, { visibility: 'public' })).finalized.status).toBe(200);
+    const served: Record<string, Record<string, string | null>> = {};
+    for (const path of Object.keys(deployed)) {
+      const res = await handleSiteRequest(
+        new Request(`https://boidem.snirsh.codes/s/${path}`),
+        `/s/${path}`,
+        createSiteStore(store),
+      );
+      expect(res.status).toBe(200);
+      served[path] = pick(res.headers, ['content-type', 'content-disposition', ...Object.keys(SITE_SECURITY)]);
+    }
+    const sandboxed = (type: string, disposition: string | null = null) => ({
+      'content-type': type,
+      'content-disposition': disposition,
+      ...SITE_SECURITY,
+    });
+    expect(served).toStrictEqual({
+      'index.html': sandboxed('text/html; charset=utf-8'),
+      'song.mp3': sandboxed('audio/mpeg', 'attachment'),
+      'doc.pdf': sandboxed('application/pdf'),
+      'evil.pdf': sandboxed('application/pdf'),
+      'img.svg': sandboxed('image/svg+xml; charset=utf-8'),
+      'app.js': sandboxed('text/javascript; charset=utf-8'),
+    });
+  });
+
   it('makes a new slug private by default, which serves 404', async () => {
     const { deps, store } = setup();
     expect((await deploy(deps, 's', files)).finalized.status).toBe(200);

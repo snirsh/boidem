@@ -3,7 +3,7 @@ import { siteResponse } from '../../src/serve/respond.js';
 import { handleSiteRequest, parseSitePath } from '../../src/serve/site.js';
 import { memoryStore } from '../../src/storage/memory.js';
 import { createSiteStore, type ObjectSource } from '../../src/storage/store.js';
-import { pick, recording, sha256, site, SITE_SECURITY } from './fixtures.js';
+import { etagOf, pick, recording, sha256, site, SITE_SECURITY } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
 import { expectOwnPage } from './own-page.js';
 
@@ -67,7 +67,7 @@ describe('serving files', () => {
     expect(res.status).toBe(200);
     expect(pick(res.headers, ['content-type', 'etag', 'cache-control', 'content-length'])).toStrictEqual({
       'content-type': CSS_TYPE,
-      etag: `"${sha256(CSS)}"`,
+      etag: etagOf(CSS, CSS_TYPE),
       'cache-control': PUBLIC_CACHE,
       'content-length': String(Buffer.byteLength(CSS)),
     });
@@ -110,7 +110,7 @@ describe('serving files', () => {
 describe('security headers', () => {
   const cases: [number, () => Promise<Response>][] = [
     [200, () => serve().request('/s/')],
-    [304, () => serve().request('/s/', { headers: { 'if-none-match': `"${sha256(INDEX)}"` } })],
+    [304, () => serve().request('/s/', { headers: { 'if-none-match': etagOf(INDEX, HTML) } })],
     [404, () => serve().request('/missing/')],
     [405, () => serve().request('/s/', { method: 'POST' })],
     [308, () => serve().request('/s')],
@@ -136,11 +136,12 @@ describe('security headers', () => {
     });
   });
 
-  it('sandboxes without same-origin and without letting popups escape', async () => {
-    const csp = (await serve().request('/s/')).headers.get('content-security-policy') ?? '';
-    expect(csp.split(/\s+/)).toContain('sandbox');
-    expect(csp).not.toContain('allow-same-origin');
-    expect(csp).not.toContain('allow-popups-to-escape-sandbox');
+  it('sandboxes without same-origin, and lets downloads and popups out', async () => {
+    const tokens = ((await serve().request('/s/')).headers.get('content-security-policy') ?? '').split(/\s+/);
+    expect(tokens).toContain('sandbox');
+    expect(tokens).not.toContain('allow-same-origin');
+    expect(tokens).toContain('allow-downloads');
+    expect(tokens).toContain('allow-popups-to-escape-sandbox');
   });
 });
 
@@ -235,7 +236,7 @@ describe('slugs', () => {
 });
 
 describe('conditional requests and HEAD', () => {
-  const tag = `"${sha256(INDEX)}"`;
+  const tag = etagOf(INDEX, HTML);
 
   it.each([tag, `W/${tag}`, `"stale", ${tag}`, '*'])(
     'If-None-Match %s gives 304 without reading the blob',
@@ -248,6 +249,38 @@ describe('conditional requests and HEAD', () => {
       expect(blobKeys(keys)).toStrictEqual([]);
     },
   );
+
+  it('serves an .mp3 stored as application/octet-stream as an audio/mpeg download, and revalidates on that type', async () => {
+    const song = 'ID3 same bytes';
+    const { request } = serve(
+      memoryStore(site('m', { 'a/Song.MP3': { body: song, contentType: 'application/octet-stream' } })),
+    );
+    const served = ['content-type', 'content-disposition', 'etag'];
+    const audio = {
+      'content-type': 'audio/mpeg',
+      'content-disposition': 'attachment',
+      etag: etagOf(song, 'audio/mpeg'),
+    };
+    const get = await request('/m/a/Song.MP3');
+    expect(pick(get.headers, served)).toStrictEqual(audio);
+    expect(await get.text()).toBe(song);
+    expect(pick((await request('/m/a/Song.MP3', { method: 'HEAD' })).headers, served)).toStrictEqual(audio);
+    for (const stale of [`"${sha256(song)}"`, etagOf(song, 'application/octet-stream')]) {
+      expect((await request('/m/a/Song.MP3', { headers: { 'if-none-match': stale } })).status).toBe(200);
+    }
+    const fresh = await request('/m/a/Song.MP3', { headers: { 'if-none-match': audio.etag } });
+    expect([fresh.status, fresh.headers.get('etag')]).toStrictEqual([304, audio.etag]);
+    expect(pick(fresh.headers, Object.keys(SITE_SECURITY))).toStrictEqual(SITE_SECURITY);
+  });
+
+  it('serves the file again when a redeploy keeps its bytes but changes its content type', async () => {
+    const body = 'same bytes';
+    const before = serve(memoryStore(site('t', { 'a.txt': { body, contentType: 'application/octet-stream' } })));
+    const cached = (await before.request('/t/a.txt')).headers.get('etag') ?? '';
+    const after = serve(memoryStore(site('t', { 'a.txt': { body, contentType: 'text/plain; charset=utf-8' } })));
+    const res = await after.request('/t/a.txt', { headers: { 'if-none-match': cached } });
+    expect([res.status, res.headers.get('content-type')]).toStrictEqual([200, 'text/plain; charset=utf-8']);
+  });
 
   it('serves the file when If-None-Match names another version', async () => {
     const res = await serve().request('/s/', { headers: { 'if-none-match': '"stale"' } });

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { sha256, site } from './fixtures.js';
+import { etagOf, sha256, site } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
 import { listen, SANDBOX_NO_STORE, security } from './http.js';
 import { expectOwnPage, expectUntouched, USER_FILES } from './own-page.js';
@@ -48,7 +48,7 @@ describe('api/serve backed by R2', () => {
     const res = await send('/s/style.css');
     expect(res.status).toBe(200);
     expect(res.headers['content-type']).toBe(CSS_TYPE);
-    expect(res.headers.etag).toBe(`"${sha256(CSS)}"`);
+    expect(res.headers.etag).toBe(etagOf(CSS, CSS_TYPE));
     expect(res.headers['content-length']).toBe(String(Buffer.byteLength(CSS)));
     expect(res.headers['content-security-policy']).toContain('sandbox');
     expect(res.body).toBe(CSS);

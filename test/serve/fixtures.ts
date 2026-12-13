@@ -5,8 +5,13 @@ export type FixtureFile = { body: string | Uint8Array<ArrayBuffer>; contentType:
 
 export const sha256 = (data: string | Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
+// The served ETag: the blob hash, then the first 8 hex digits of the hash of its content type.
+export const etagOf = (body: string | Uint8Array, contentType: string): string =>
+  `"${sha256(body)}.${sha256(contentType).slice(0, 8)}"`;
+
 export const SITE_SECURITY = {
-  'content-security-policy': 'sandbox allow-scripts allow-forms allow-popups allow-modals',
+  'content-security-policy':
+    'sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads allow-popups-to-escape-sandbox',
   'x-content-type-options': 'nosniff',
   'referrer-policy': 'no-referrer',
 };

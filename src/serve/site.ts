@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ManifestFile, SiteStore } from '../storage/store.js';
 import { OWN_PAGES, TEXT_HTML } from './page.js';
 import { siteResponse } from './respond.js';
@@ -58,8 +59,10 @@ async function resolve(request: Request, rawTarget: string, store: SiteStore | n
     if (!record || record.visibility === 'private') return NOT_FOUND;
     const manifest = await store.getManifest(record.current);
     if (!manifest) throw new Error(`deployment ${record.current} of ${target.slug} is missing`);
-    const file = manifest.files.get(target.path);
-    if (!file) return NOT_FOUND;
+    const stored = manifest.files.get(target.path);
+    if (!stored) return NOT_FOUND;
+    // Manifests keep .mp3 as application/octet-stream: the type is hashed into deployIds that installed CLIs compute.
+    const file = /\.mp3$/i.test(target.path) ? { ...stored, contentType: 'audio/mpeg' } : stored;
     if (matches(request.headers.get('if-none-match'), etag(file))) return { kind: 'not-modified', file };
     if (request.method === 'HEAD') return { kind: 'file', file, body: null };
     const blob = await store.getBlob(file.sha256);
@@ -79,7 +82,15 @@ function render(outcome: Outcome): Response {
   switch (outcome.kind) {
     case 'file': {
       const { file, body } = outcome;
-      const headers = { 'content-type': file.contentType, etag: etag(file), 'content-length': String(file.size) };
+      const headers: Record<string, string> = {
+        'content-type': file.contentType,
+        etag: etag(file),
+        'content-length': String(file.size),
+      };
+      // A sandboxed page is an opaque origin, so browsers ignore <a download> on its links and navigate instead, and in
+      // Chrome a sandboxed media document cannot load its own file. attachment makes that navigation a download;
+      // <audio> ignores it.
+      if (file.contentType === 'audio/mpeg') headers['content-disposition'] = 'attachment';
       return siteResponse(200, 'public', headers, body);
     }
     case 'not-modified':
@@ -103,7 +114,9 @@ function decode(segment: string): string | undefined {
   }
 }
 
-const etag = (file: ManifestFile): string => `"${file.sha256}"`;
+// The content type is part of the representation, and a 304 cannot update it in the browser's cache.
+const etag = (file: ManifestFile): string =>
+  `"${file.sha256}.${createHash('sha256').update(file.contentType).digest('hex').slice(0, 8)}"`;
 
 function matches(ifNoneMatch: string | null, tag: string): boolean {
   if (ifNoneMatch === null) return false;
