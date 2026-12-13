@@ -121,11 +121,21 @@ Headers on **every** response from site routes, including 404, 401 and errors:
 
 ```
 Content-Security-Policy: sandbox allow-scripts allow-forms allow-popups allow-modals
+  allow-downloads allow-popups-to-escape-sandbox
 X-Content-Type-Options: nosniff
 Referrer-Policy: no-referrer
 ```
 
 `/_b/*` app pages get a strict CSP with `frame-ancestors 'none'` instead.
+
+The content type comes from the file extension (`contentType` in `src/rules.ts`), computed
+by the server when it validates the manifest. The client never sends it. PDFs get the same
+headers as every other file. A top-level PDF under this sandbox renders in Chrome's viewer,
+and the viewer's download button works. An `.mp3` file is `audio/mpeg` with
+`Content-Disposition: attachment`. A sandboxed page has an opaque origin, so the browser
+ignores `<a download>` on its links and navigates instead. A sandboxed media document then
+fails to load its own file. With `attachment`, that navigation becomes a download, and
+`<audio>` still plays the file.
 
 ## 4a. Showcase (`/`)
 
@@ -214,8 +224,14 @@ per region, each at most one Class B. Rebuilds run at most hourly: with N = 50 t
 - The CSP `sandbox` without `allow-same-origin` gives every site document an opaque
   origin. `document.cookie` and storage throw, and its requests to `/_b/api` are
   cross-origin: CORS blocks reading responses, `Origin: null` is rejected on every
-  mutating endpoint, and `SameSite=Strict` cookies are not attached. Popups inherit the
-  sandbox (no `allow-popups-to-escape-sandbox`).
+  mutating endpoint, and `SameSite=Strict` cookies are not attached.
+- Popups escape the sandbox (`allow-popups-to-escape-sandbox`). An inherited sandbox
+  stops Chrome from showing a PDF opened with `target="_blank"`. Escaping does not
+  weaken isolation. A top-level site document can already navigate itself to any URL,
+  and the new document gets only the headers of its own response. Every site response
+  carries the sandbox, so a site file in a popup is sandboxed by its own response. The
+  popup's opener is an opaque origin, so it cannot script a same-origin popup. Navigations
+  that it starts are cross-site, so they carry no `SameSite=Strict` cookie.
 - Cookie `Path=/_b/` keeps the session cookie off site requests, but it is **not** a
   security boundary against same-origin JS. The sandbox is the boundary.
 - The sandbox only protects responses that carry it. A site byte served by any route
