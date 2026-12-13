@@ -109,8 +109,10 @@ a redeploy.
 
 Caching:
 
-- Blobs are immutable by hash, so the instance cache and the strong `ETag: "<sha256>"`
-  never need invalidation.
+- Blobs are immutable by hash, so the instance cache never needs invalidation. The strong
+  `ETag: "<sha256>.<first 8 hex of sha256(content type)>"` also covers the content type,
+  because a 304 cannot change the type a browser has cached. A redeploy that maps an
+  extension to a new type gets a new ETag even when the bytes are the same.
 - Public URLs are path-keyed, and the content behind a path changes on redeploy, so they
   can't be `immutable`. Use `Cache-Control: public, max-age=0, must-revalidate,
   s-maxage=60`: CDN hits cost no function call or origin transfer, browser revalidation

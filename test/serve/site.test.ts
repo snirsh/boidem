@@ -3,7 +3,7 @@ import { siteResponse } from '../../src/serve/respond.js';
 import { handleSiteRequest, parseSitePath } from '../../src/serve/site.js';
 import { memoryStore } from '../../src/storage/memory.js';
 import { createSiteStore, type ObjectSource } from '../../src/storage/store.js';
-import { pick, recording, sha256, site, SITE_SECURITY } from './fixtures.js';
+import { etagOf, pick, recording, sha256, site, SITE_SECURITY } from './fixtures.js';
 import { HOSTILE_PATHS } from './hostile-paths.js';
 import { expectOwnPage } from './own-page.js';
 
@@ -67,7 +67,7 @@ describe('serving files', () => {
     expect(res.status).toBe(200);
     expect(pick(res.headers, ['content-type', 'etag', 'cache-control', 'content-length'])).toStrictEqual({
       'content-type': CSS_TYPE,
-      etag: `"${sha256(CSS)}"`,
+      etag: etagOf(CSS, CSS_TYPE),
       'cache-control': PUBLIC_CACHE,
       'content-length': String(Buffer.byteLength(CSS)),
     });
@@ -110,7 +110,7 @@ describe('serving files', () => {
 describe('security headers', () => {
   const cases: [number, () => Promise<Response>][] = [
     [200, () => serve().request('/s/')],
-    [304, () => serve().request('/s/', { headers: { 'if-none-match': `"${sha256(INDEX)}"` } })],
+    [304, () => serve().request('/s/', { headers: { 'if-none-match': etagOf(INDEX, HTML) } })],
     [404, () => serve().request('/missing/')],
     [405, () => serve().request('/s/', { method: 'POST' })],
     [308, () => serve().request('/s')],
@@ -236,7 +236,7 @@ describe('slugs', () => {
 });
 
 describe('conditional requests and HEAD', () => {
-  const tag = `"${sha256(INDEX)}"`;
+  const tag = etagOf(INDEX, HTML);
 
   it.each([tag, `W/${tag}`, `"stale", ${tag}`, '*'])(
     'If-None-Match %s gives 304 without reading the blob',

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { ManifestFile, SiteStore } from '../storage/store.js';
 import { OWN_PAGES, TEXT_HTML } from './page.js';
 import { siteResponse } from './respond.js';
@@ -111,7 +112,9 @@ function decode(segment: string): string | undefined {
   }
 }
 
-const etag = (file: ManifestFile): string => `"${file.sha256}"`;
+// The content type is part of the representation, and a 304 cannot update it in the browser's cache.
+const etag = (file: ManifestFile): string =>
+  `"${file.sha256}.${createHash('sha256').update(file.contentType).digest('hex').slice(0, 8)}"`;
 
 function matches(ifNoneMatch: string | null, tag: string): boolean {
   if (ifNoneMatch === null) return false;
