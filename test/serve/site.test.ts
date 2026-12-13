@@ -250,6 +250,19 @@ describe('conditional requests and HEAD', () => {
     },
   );
 
+  it('serves the file again when a redeploy keeps its bytes but changes its content type', async () => {
+    const song = 'ID3 same bytes';
+    const before = serve(memoryStore(site('m', { 'a.mp3': { body: song, contentType: 'application/octet-stream' } })));
+    const cached = (await before.request('/m/a.mp3')).headers.get('etag') ?? '';
+    const after = serve(memoryStore(site('m', { 'a.mp3': { body: song, contentType: 'audio/mpeg' } })));
+    const res = await after.request('/m/a.mp3', { headers: { 'if-none-match': cached } });
+    expect(res.status).toBe(200);
+    expect(pick(res.headers, ['content-type', 'content-disposition'])).toStrictEqual({
+      'content-type': 'audio/mpeg',
+      'content-disposition': 'attachment',
+    });
+  });
+
   it('serves the file when If-None-Match names another version', async () => {
     const res = await serve().request('/s/', { headers: { 'if-none-match': '"stale"' } });
     expect(res.status).toBe(200);
